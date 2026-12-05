@@ -1,375 +1,312 @@
-import React, { useState, useRef, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  Alert,
-  ActivityIndicator,
-  Pressable,
-} from 'react-native';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withSpring,
-  withTiming,
-  withDelay,
-} from 'react-native-reanimated';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Switch, StyleSheet, Platform, useWindowDimensions } from 'react-native';
 import * as Location from 'expo-location';
+import * as Haptics from 'expo-haptics';
+import Animated, { FadeIn, FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { usePlants } from '../context/PlantContext';
 import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../components/feedback/ToastProvider';
+import AppScreen, { MAX_CONTENT_WIDTH } from '../components/ui/AppScreen';
+import AppHeader from '../components/ui/AppHeader';
+import AppText from '../components/ui/AppText';
+import Surface from '../components/ui/Surface';
+import Button from '../components/ui/Button';
+import IconButton from '../components/ui/IconButton';
+import PressableScale from '../components/ui/PressableScale';
+import SegmentedControl from '../components/ui/SegmentedControl';
+import Icon from '../components/icons/Icon';
+import PlantScene from '../components/plants/PlantScene';
+import PlantArt from '../components/plants/PlantArt';
+import {
+  PLANT_CATALOG,
+  MAX_STAGE,
+  HOURS_PER_STAGE,
+  computeFullGrowthImpact,
+  getStageName,
+} from '../utils/plantMath';
 
-const PLANT_TYPES = [
-  { id: 1, name: 'Sunflower', emoji: '🌻', color: '#FFD700' },
-  { id: 2, name: 'Rose', emoji: '🌹', color: '#FF1493' },
-  { id: 3, name: 'Tree', emoji: '🌳', color: '#228B22' },
-  { id: 4, name: 'Cactus', emoji: '🌵', color: '#90EE90' },
-  { id: 5, name: 'Tulip', emoji: '🌷', color: '#FF69B4' },
-  { id: 6, name: 'Cherry Blossom', emoji: '🌸', color: '#FFB6C1' },
+export const PRICE_LABEL = '$1.00';
+const SIMULATED_PAYMENT_MS = 1500;
+
+const PREVIEW_STAGES = [
+  { value: 0, label: 'Seed' },
+  { value: 5, label: 'Halfway' },
+  { value: MAX_STAGE, label: 'Full grown' },
 ];
 
-function PurchasePlantCard({ plant, isSelected, scaleValue, entryValue, onSelect }) {
-  const { theme } = useTheme();
-  const styles = createStyles(theme);
-  const cardAnimStyle = useAnimatedStyle(() => ({
-    opacity: entryValue.value,
-    transform: [
-      { translateY: (1 - entryValue.value) * 20 },
-      { scale: scaleValue.value },
-    ],
-  }));
+// Captures the device location if the user allows it. Same data as before.
+async function getCurrentLocation() {
+  try {
+    const { status } = await Location.requestForegroundPermissionsAsync();
+    if (status !== 'granted') return { location: null, denied: true };
+    const position = await Location.getCurrentPositionAsync({});
+    const { latitude, longitude } = position.coords;
+    let address = null;
+    try {
+      const results = await Location.reverseGeocodeAsync({ latitude, longitude });
+      if (results.length > 0) {
+        const a = results[0];
+        address = [a.street, a.city, a.region, a.country].filter(Boolean).join(', ');
+      }
+    } catch (e) {
+      // Reverse geocoding is optional.
+    }
+    return { location: { latitude, longitude, address: address || 'Location saved' }, denied: false };
+  } catch (e) {
+    return { location: null, denied: false };
+  }
+}
 
+function TypeTile({ item, selected, onPress, width }) {
+  const { theme } = useTheme();
+  const c = theme.colors;
   return (
-    <Animated.View style={[styles.plantCard, isSelected && styles.plantCardSelected, cardAnimStyle]}>
-      <Pressable
-        style={styles.plantCardInner}
-        onPress={() => onSelect(plant)}
-      >
-        <Text style={styles.plantEmoji}>{plant.emoji}</Text>
-        <Text style={styles.plantName}>{plant.name}</Text>
-        {isSelected && (
-          <View style={styles.selectedBadge}>
-            <Text style={styles.selectedBadgeText}>✓</Text>
-          </View>
-        )}
-      </Pressable>
-    </Animated.View>
+    <PressableScale
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ selected }}
+      accessibilityLabel={item.name}
+      style={[
+        styles.tile,
+        {
+          width,
+          borderRadius: theme.radius.lg,
+          backgroundColor: selected ? c.surfaceAlt : c.elevated,
+          borderColor: selected ? c.accentStrong : c.border,
+          borderWidth: selected ? 2 : StyleSheet.hairlineWidth,
+        },
+      ]}
+    >
+      <PlantArt type={item.name} stage={MAX_STAGE} color={item.color} size={width * 0.62} />
+      <AppText variant="callout" align="center" numberOfLines={1} style={{ marginTop: 4, fontFamily: theme.fontFamily.bodySemiBold }}>
+        {item.name}
+      </AppText>
+      {selected ? (
+        <View style={[styles.check, { backgroundColor: c.accentStrong }]}>
+          <Icon name="check" size={12} color={c.onPrimary} strokeWidth={3} />
+        </View>
+      ) : null}
+    </PressableScale>
   );
 }
 
 export default function PurchaseScreen({ navigation }) {
-  const [selectedPlant, setSelectedPlant] = useState(null);
-  const [isProcessing, setIsProcessing] = useState(false);
   const { addPlant } = usePlants();
   const { theme } = useTheme();
-  const styles = createStyles(theme);
-  const isMounted = useRef(true);
+  const c = theme.colors;
+  const toast = useToast();
+  const { width } = useWindowDimensions();
+  const [selected, setSelected] = useState(PLANT_CATALOG[0]);
+  const [previewStage, setPreviewStage] = useState(MAX_STAGE);
+  const [saveLocation, setSaveLocation] = useState(true);
+  const [processing, setProcessing] = useState(false);
+  const [result, setResult] = useState(null); // { plant, locationSaved }
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
 
-  // 6 scale + entry shared values (one per plant card — hooks must be at top level)
-  const scale0 = useSharedValue(1); const entry0 = useSharedValue(0);
-  const scale1 = useSharedValue(1); const entry1 = useSharedValue(0);
-  const scale2 = useSharedValue(1); const entry2 = useSharedValue(0);
-  const scale3 = useSharedValue(1); const entry3 = useSharedValue(0);
-  const scale4 = useSharedValue(1); const entry4 = useSharedValue(0);
-  const scale5 = useSharedValue(1); const entry5 = useSharedValue(0);
+  const contentWidth = Math.min(width - theme.space.lg * 2, MAX_CONTENT_WIDTH);
+  const gap = theme.space.md;
+  const tileW = (contentWidth - gap * 2) / 3;
+  const full = computeFullGrowthImpact(selected.name);
 
-  const cardScales = [scale0, scale1, scale2, scale3, scale4, scale5];
-  const cardEntries = [entry0, entry1, entry2, entry3, entry4, entry5];
-
-  const btnScale = useSharedValue(1);
-  const btnAnimStyle = useAnimatedStyle(() => ({ transform: [{ scale: btnScale.value }] }));
-
-  useEffect(() => {
-    return () => { isMounted.current = false; };
-  }, []);
-
-  useEffect(() => {
-    PLANT_TYPES.forEach((_, i) => {
-      cardEntries[i].value = withDelay(i * 60, withTiming(1, { duration: 300 }));
-    });
-  }, []);
-
-  const handleSelectPlant = (plant) => {
-    const newIndex = PLANT_TYPES.findIndex(p => p.id === plant.id);
-    if (selectedPlant) {
-      const prevIndex = PLANT_TYPES.findIndex(p => p.id === selectedPlant.id);
-      if (prevIndex >= 0) cardScales[prevIndex].value = withSpring(1, { damping: 15, stiffness: 200 });
-    }
-    if (newIndex >= 0) cardScales[newIndex].value = withSpring(1.05, { damping: 10, stiffness: 150 });
-    setSelectedPlant(plant);
+  const select = (item) => {
+    if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+    setSelected(item);
   };
 
-  const getCurrentLocation = async () => {
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert(
-          'Location Permission',
-          'Location permission is needed to track where your plant is planted. You can add it later.',
-          [{ text: 'OK' }]
-        );
-        return null;
-      }
-      const location = await Location.getCurrentPositionAsync({});
-      const { latitude, longitude } = location.coords;
-      let address = null;
-      try {
-        const reverseGeocode = await Location.reverseGeocodeAsync({ latitude, longitude });
-        if (reverseGeocode.length > 0) {
-          const addr = reverseGeocode[0];
-          address = [addr.street, addr.city, addr.region, addr.country].filter(Boolean).join(', ');
-        }
-      } catch (error) {
-        console.log('Reverse geocoding failed:', error);
-      }
-      return { latitude, longitude, address: address || 'Location saved' };
-    } catch (error) {
-      console.error('Error getting location:', error);
-      return null;
-    }
-  };
-
-  const handlePurchase = async () => {
-    if (!selectedPlant) {
-      Alert.alert('Selection Required', 'Please select a plant to purchase');
-      return;
-    }
+  const handlePlant = async () => {
     if (!addPlant) {
-      Alert.alert('Error', 'Plant service is not available. Please try again.');
+      toast.show('Plant service is not available. Please try again.', { type: 'error' });
       return;
     }
-    setIsProcessing(true);
+    setProcessing(true);
     try {
       let location = null;
-      try {
-        location = await getCurrentLocation();
-      } catch (locationError) {
-        console.log('Location not available, continuing without location:', locationError);
-      }
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      const newPlant = await addPlant(selectedPlant.name, selectedPlant.color, location);
-      if (!newPlant) throw new Error('Failed to create plant');
-      if (isMounted.current) setIsProcessing(false);
-      Alert.alert(
-        'Purchase Successful!',
-        `Your ${selectedPlant.name} has been planted! Watch it grow!${location ? '\n\nLocation saved successfully.' : '\n\nNote: Location was not saved.'}`,
-        [{ text: 'OK', onPress: () => { navigation.navigate('PlantDetail', { plant: newPlant }); } }]
-      );
+      let denied = false;
+      if (saveLocation) ({ location, denied } = await getCurrentLocation());
+      // Simulated payment — no real charge is made.
+      await new Promise((resolve) => setTimeout(resolve, SIMULATED_PAYMENT_MS));
+      const plant = await addPlant(selected.name, selected.color, location);
+      if (!plant) throw new Error('Failed to create plant');
+      if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      if (!mounted.current) return;
+      setResult({ plant, locationSaved: !!location, denied });
     } catch (error) {
-      console.error('Purchase error:', error);
-      if (isMounted.current) setIsProcessing(false);
-      Alert.alert('Purchase Failed', error.message || 'Failed to purchase plant. Please try again.');
+      toast.show(error.message || 'Could not plant your seed. Please try again.', { type: 'error', title: 'Planting failed' });
+    } finally {
+      if (mounted.current) setProcessing(false);
     }
   };
 
+  if (result) {
+    const { plant, locationSaved, denied } = result;
+    return (
+      <AppScreen edges={['top', 'bottom']} contentStyle={{ flexGrow: 1, justifyContent: 'center' }}>
+        <Animated.View entering={ZoomIn.springify().damping(14)} style={{ alignItems: 'center' }}>
+          <PlantScene
+            type={plant.type}
+            stage={plant.growthStage}
+            color={plant.color}
+            width={contentWidth}
+            height={contentWidth * 0.8}
+            variant="preview"
+            rounded={theme.radius.xxl}
+            effect={{ type: 'stageUp', id: plant.id }}
+          />
+        </Animated.View>
+        <Animated.View entering={FadeInDown.delay(200)}>
+          <AppText variant="overline" tone="accent" align="center" style={{ marginTop: theme.space.xl }}>
+            Seed planted
+          </AppText>
+          <AppText variant="h1" align="center" style={{ marginTop: 6 }} accessibilityRole="header">
+            {plant.name}
+          </AppText>
+          <AppText variant="body" tone="secondary" align="center" style={{ marginTop: 8 }}>
+            It reaches a new stage every {HOURS_PER_STAGE} hours, whether or not the app is open.
+          </AppText>
+          <View style={{ marginTop: theme.space.base, alignItems: 'center' }}>
+            <AppText variant="caption" tone="muted" align="center">
+              {locationSaved ? 'Planting location saved.' : denied ? 'Location permission was declined, so no location was saved.' : 'No location saved.'}
+            </AppText>
+            <AppText variant="caption" tone="muted" align="center" style={{ marginTop: 2 }}>
+              Demo purchase — no payment was taken.
+            </AppText>
+            {plant.isLocalOnly ? (
+              <AppText variant="caption" tone="danger" align="center" style={{ marginTop: 6 }}>
+                This plant couldn't be saved to your account and will disappear when the app restarts.
+              </AppText>
+            ) : null}
+          </View>
+          <Button title="View my plant" iconRight="arrowRight" onPress={() => navigation.replace('PlantDetail', { plant })} style={{ marginTop: theme.space.xl }} />
+          <Button title="Back to garden" variant="text" onPress={() => navigation.goBack()} style={{ marginTop: 4 }} />
+        </Animated.View>
+      </AppScreen>
+    );
+  }
+
   return (
-    <ScrollView style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Choose Your Plant</Text>
-        <Text style={styles.headerSubtitle}>Each plant costs $1.00</Text>
+    <AppScreen edges={['top', 'bottom']}>
+      <AppHeader
+        eyebrow="New plant"
+        title="Choose a seed"
+        right={<IconButton icon="close" onPress={() => navigation.goBack()} accessibilityLabel="Close" />}
+      />
+
+      <Animated.View entering={FadeIn.duration(250)}>
+        <PlantScene
+          key={`${selected.name}-${previewStage}`}
+          type={selected.name}
+          stage={previewStage}
+          color={selected.color}
+          width={contentWidth}
+          height={Math.min(contentWidth * 0.82, 360)}
+          variant="preview"
+          rounded={theme.radius.xxl}
+        />
+        <View style={styles.previewLabel} pointerEvents="none">
+          <View style={[styles.previewPill, { borderRadius: theme.radius.pill }]}>
+            <AppText variant="caption" color="#FFFFFF">
+              Preview · {getStageName(previewStage)}
+            </AppText>
+          </View>
+        </View>
+      </Animated.View>
+
+      <View style={{ marginTop: theme.space.md }}>
+        <SegmentedControl options={PREVIEW_STAGES} value={previewStage} onChange={setPreviewStage} accessibilityLabel="Preview growth stage" />
       </View>
 
-      <View style={styles.plantGrid}>
-        {PLANT_TYPES.map((plant, index) => (
-          <PurchasePlantCard
-            key={plant.id}
-            plant={plant}
-            isSelected={selectedPlant?.id === plant.id}
-            scaleValue={cardScales[index]}
-            entryValue={cardEntries[index]}
-            onSelect={handleSelectPlant}
-          />
+      <AppText variant="h2" style={{ marginTop: theme.space.xl }}>
+        {selected.name}
+      </AppText>
+      <AppText variant="body" tone="secondary" style={{ marginTop: 4 }}>
+        {selected.tagline}
+      </AppText>
+
+      <View style={[styles.facts, { marginTop: theme.space.base }]}>
+        {[
+          { icon: 'sprout', value: `${MAX_STAGE + 1}`, label: 'stages' },
+          { icon: 'clock', value: `${MAX_STAGE * HOURS_PER_STAGE} h`, label: 'to full growth' },
+          { icon: 'cloud', value: `${full.carbonOffset.toFixed(2)} kg`, label: 'est. CO₂ when grown' },
+        ].map((f, i) => (
+          <View key={f.label} style={[styles.fact, { backgroundColor: c.surfaceAlt, borderRadius: theme.radius.md, marginLeft: i ? 8 : 0 }]}>
+            <Icon name={f.icon} size={16} color={c.accentStrong} />
+            <AppText variant="title" style={{ marginTop: 6 }}>
+              {f.value}
+            </AppText>
+            <AppText variant="caption" tone="muted" numberOfLines={2}>
+              {f.label}
+            </AppText>
+          </View>
         ))}
       </View>
 
-      <View style={styles.paymentSection}>
-        <View style={styles.priceContainer}>
-          <Text style={styles.priceLabel}>Total:</Text>
-          <Text style={styles.priceValue}>$1.00</Text>
-        </View>
-
-        {!selectedPlant && (
-          <View style={styles.selectHint}>
-            <Text style={styles.selectHintText}>
-              👆 Please select a plant above to continue
-            </Text>
+      <AppText variant="overline" tone="muted" style={{ marginTop: theme.space.xl, marginBottom: theme.space.md }}>
+        All seeds
+      </AppText>
+      <View accessibilityRole="radiogroup" style={styles.grid}>
+        {PLANT_CATALOG.map((item, i) => (
+          <View key={item.id} style={{ marginRight: i % 3 === 2 ? 0 : gap, marginBottom: gap }}>
+            <TypeTile item={item} selected={item.id === selected.id} onPress={() => select(item)} width={tileW} />
           </View>
-        )}
-
-        <Animated.View style={btnAnimStyle}>
-          <Pressable
-            style={[
-              styles.purchaseButton,
-              (!selectedPlant || isProcessing) && styles.purchaseButtonDisabled,
-            ]}
-            onPress={handlePurchase}
-            disabled={!selectedPlant || isProcessing}
-            onPressIn={() => {
-              if (selectedPlant && !isProcessing)
-                btnScale.value = withSpring(0.96, { damping: 15, stiffness: 200 });
-            }}
-            onPressOut={() => {
-              btnScale.value = withSpring(1, { damping: 15, stiffness: 200 });
-            }}
-          >
-            {isProcessing ? (
-              <ActivityIndicator color={theme.colors.textInverse} />
-            ) : (
-              <Text style={styles.purchaseButtonText}>
-                {selectedPlant ? 'Purchase Plant' : 'Select a Plant First'}
-              </Text>
-            )}
-          </Pressable>
-        </Animated.View>
-
-        <Text style={styles.paymentNote}>
-          💳 Payment is simulated for demo. In production, integrate with a payment provider.
-        </Text>
+        ))}
       </View>
-    </ScrollView>
+
+      <Surface padding="base" radius="lg" style={{ marginTop: theme.space.md }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <View style={[styles.iconBadge, { backgroundColor: c.surfaceAlt }]}>
+            <Icon name="mapPin" size={18} color={c.accentStrong} />
+          </View>
+          <View style={{ flex: 1, marginHorizontal: 12 }}>
+            <AppText variant="title">Save planting location</AppText>
+            <AppText variant="caption" tone="muted">
+              Optional. Your phone will ask for permission. Shown only on this plant's page.
+            </AppText>
+          </View>
+          <Switch
+            value={saveLocation}
+            onValueChange={setSaveLocation}
+            trackColor={{ true: c.accentStrong, false: c.track }}
+            thumbColor={Platform.OS === 'android' ? '#FFFFFF' : undefined}
+            accessibilityLabel="Save planting location"
+          />
+        </View>
+      </Surface>
+
+      <Surface padding="base" radius="lg" style={{ marginTop: theme.space.md }}>
+        <View style={styles.summaryRow}>
+          <AppText variant="body">{selected.name} seed</AppText>
+          <AppText variant="bodyStrong">{PRICE_LABEL}</AppText>
+        </View>
+        <View style={[styles.demo, { backgroundColor: c.sunken, borderRadius: theme.radius.sm }]}>
+          <Icon name="info" size={14} color={c.textMuted} />
+          <AppText variant="caption" tone="muted" style={{ marginLeft: 6, flex: 1 }}>
+            Demo checkout — no real payment is taken and no card is needed.
+          </AppText>
+        </View>
+      </Surface>
+
+      <Button
+        title={processing ? 'Planting…' : `Plant ${selected.name}`}
+        icon="sprout"
+        loading={processing}
+        onPress={handlePlant}
+        style={{ marginTop: theme.space.lg }}
+        accessibilityHint="Simulated purchase. No payment is taken."
+      />
+    </AppScreen>
   );
 }
 
-const createStyles = (theme) => StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-  },
-  header: {
-    padding: 20,
-    backgroundColor: theme.colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  headerTitle: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: theme.colors.text,
-    marginBottom: 5,
-  },
-  headerSubtitle: {
-    fontSize: 16,
-    color: theme.colors.textSecondary,
-  },
-  plantGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    padding: 10,
-    justifyContent: 'space-between',
-  },
-  plantCard: {
-    width: '48%',
-    backgroundColor: theme.colors.surface,
-    borderRadius: 15,
-    marginBottom: 15,
-    borderWidth: 2,
-    borderColor: 'transparent',
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.22,
-    shadowRadius: 2.22,
-    overflow: 'hidden',
-  },
-  plantCardInner: {
-    padding: 20,
-    alignItems: 'center',
-  },
-  plantCardSelected: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.surfaceAlt,
-  },
-  plantEmoji: {
-    fontSize: 50,
-    marginBottom: 10,
-  },
-  plantName: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: theme.colors.text,
-    textAlign: 'center',
-  },
-  selectedBadge: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    width: 25,
-    height: 25,
-    borderRadius: 12.5,
-    backgroundColor: theme.colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  selectedBadgeText: {
-    color: theme.colors.textInverse,
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  paymentSection: {
-    padding: 20,
-    backgroundColor: theme.colors.surface,
-    margin: 10,
-    borderRadius: 15,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.22,
-    shadowRadius: 2.22,
-  },
-  priceContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
-    paddingBottom: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  priceLabel: {
-    fontSize: 20,
-    color: theme.colors.text,
-    fontWeight: '600',
-  },
-  priceValue: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: theme.colors.primary,
-  },
-  purchaseButton: {
-    backgroundColor: theme.colors.primary,
-    padding: 18,
-    borderRadius: 10,
-    alignItems: 'center',
-    marginBottom: 15,
-    minHeight: 56,
-    justifyContent: 'center',
-  },
-  purchaseButtonDisabled: {
-    backgroundColor: theme.colors.textMuted,
-    opacity: 0.6,
-  },
-  purchaseButtonText: {
-    color: theme.colors.textInverse,
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  paymentNote: {
-    fontSize: 12,
-    color: theme.colors.textMuted,
-    textAlign: 'center',
-    fontStyle: 'italic',
-  },
-  selectHint: {
-    backgroundColor: '#FFF3CD',
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 15,
-    borderLeftWidth: 4,
-    borderLeftColor: theme.colors.warning,
-  },
-  selectHintText: {
-    color: '#856404',
-    fontSize: 14,
-    textAlign: 'center',
-  },
+const styles = StyleSheet.create({
+  tile: { alignItems: 'center', paddingVertical: 10, paddingHorizontal: 6 },
+  check: { position: 'absolute', top: 8, right: 8, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap' },
+  facts: { flexDirection: 'row' },
+  fact: { flex: 1, padding: 12 },
+  previewLabel: { position: 'absolute', top: 12, left: 0, right: 0, alignItems: 'center' },
+  previewPill: { backgroundColor: 'rgba(8,26,18,0.45)', paddingHorizontal: 12, paddingVertical: 6 },
+  iconBadge: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  summaryRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  demo: { flexDirection: 'row', alignItems: 'center', padding: 10, marginTop: 10 },
 });

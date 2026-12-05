@@ -42,7 +42,7 @@ export const PLANT_CATALOG = [
     name: 'Tree',
     color: '#228B22',
     carbonPerStage: 2.5,
-    tagline: 'Slow and steady, with the largest estimated footprint.',
+    tagline: 'Grows a full canopy and has the largest CO₂ estimate.',
   },
   {
     id: 4,
