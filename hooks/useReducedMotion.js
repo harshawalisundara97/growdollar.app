@@ -8,7 +8,7 @@ export default function useReducedMotion() {
 
   useEffect(() => {
     let mounted = true;
-    AccessibilityInfo.isReduceMotionEnabled?.()
+    Promise.resolve(AccessibilityInfo.isReduceMotionEnabled?.())
       .then((value) => mounted && setReduced(!!value))
       .catch(() => {});
     const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', (value) => setReduced(!!value));

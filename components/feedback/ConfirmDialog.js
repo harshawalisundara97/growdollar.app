@@ -11,7 +11,7 @@ const DialogContext = createContext(null);
 export const useConfirm = () => {
   const ctx = useContext(DialogContext);
   if (!ctx) throw new Error('useConfirm must be used within ConfirmDialogProvider');
-  return ctx;
+  return ctx.confirm;
 };
 
 // Promise-based confirmation dialog:
