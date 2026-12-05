@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Unit and component tests
+        run: npm test -- --ci
+      # The real config/supabase.js is gitignored; bundle with the example
+      # (unconfigured) client so no credentials are needed in CI.
+      - name: Use example Supabase config
+        run: cp config/supabase.example.js config/supabase.js
+      - name: Bundle Android
+        run: npx expo export --platform android --output-dir dist-android
+      - name: Bundle iOS
+        run: npx expo export --platform ios --output-dir dist-ios

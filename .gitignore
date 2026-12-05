@@ -28,3 +28,5 @@ config/supabase.js
 *.swo
 *~
 
+dist-android/
+dist-ios/
