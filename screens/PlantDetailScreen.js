@@ -97,15 +97,21 @@ export default function PlantDetailScreen({ route, navigation }) {
     if (reduced) return {};
     const y = scrollY.value;
     return {
+      // Hidden once fully covered, so it never shows past the end of the sheet.
+      opacity: interpolate(y, [heroH * 0.95, heroH * 1.1], [1, 0], Extrapolation.CLAMP),
       transform: [
-        { translateY: y < 0 ? y : y * 0.45 },
+        { translateY: y < 0 ? y : Math.min(y, heroH * 1.1) * 0.45 },
         { scale: interpolate(y, [-160, 0], [1.25, 1], Extrapolation.CLAMP) },
       ],
     };
-  }, [reduced]);
+  }, [reduced, heroH]);
 
   const topBarStyle = useAnimatedStyle(() => ({
     opacity: interpolate(scrollY.value, [heroH * 0.55, heroH * 0.8], [0, 1], Extrapolation.CLAMP),
+  }));
+  // The stage chip makes way for the collapsed title.
+  const chipStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [heroH * 0.4, heroH * 0.6], [1, 0], Extrapolation.CLAMP),
   }));
 
   const handleCare = useCallback(
@@ -147,7 +153,7 @@ export default function PlantDetailScreen({ route, navigation }) {
   const lifecycle = Math.round(lifecycleProgress(plant.purchasedAt, now) * 100);
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.background }}>
+    <View style={{ flex: 1, backgroundColor: c.background, overflow: 'hidden' }}>
       <StatusBar style="light" />
 
       <Animated.View style={[styles.hero, { height: heroH }, heroStyle]}>
@@ -168,7 +174,7 @@ export default function PlantDetailScreen({ route, navigation }) {
         onScroll={onScroll}
         scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingTop: heroH - 36, paddingBottom: insets.bottom + theme.space.huge }}
+        contentContainerStyle={{ paddingTop: heroH - 36, flexGrow: 1 }}
       >
         <View
           style={[
@@ -178,6 +184,7 @@ export default function PlantDetailScreen({ route, navigation }) {
               borderTopLeftRadius: theme.radius.xxl,
               borderTopRightRadius: theme.radius.xxl,
               paddingHorizontal: theme.space.lg,
+              paddingBottom: insets.bottom + theme.space.huge,
             },
           ]}
         >
@@ -268,11 +275,13 @@ export default function PlantDetailScreen({ route, navigation }) {
 
       <View style={[styles.controls, { top: insets.top + 8 }]} pointerEvents="box-none">
         <IconButton icon="chevronLeft" variant="glass" onPress={() => navigation.goBack()} accessibilityLabel="Back" />
-        <Chip
-          label={grown ? 'Masterpiece' : `Stage ${plant.growthStage} of ${MAX_STAGE}`}
-          icon={grown ? 'award' : 'sprout'}
-          tone="glass"
-        />
+        <Animated.View style={chipStyle} pointerEvents="none">
+          <Chip
+            label={grown ? 'Masterpiece' : `Stage ${plant.growthStage} of ${MAX_STAGE}`}
+            icon={grown ? 'award' : 'sprout'}
+            tone="glass"
+          />
+        </Animated.View>
       </View>
     </View>
   );
@@ -281,7 +290,7 @@ export default function PlantDetailScreen({ route, navigation }) {
 const styles = StyleSheet.create({
   hero: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden' },
   topShade: { position: 'absolute', top: 0, left: 0, right: 0 },
-  sheet: { paddingTop: 12, minHeight: 400 },
+  sheet: { paddingTop: 12, minHeight: 400, flexGrow: 1 },
   grabber: { width: 40, height: 4, borderRadius: 2, alignSelf: 'center', marginBottom: 16 },
   warning: { flexDirection: 'row', alignItems: 'flex-start', padding: 12, marginTop: 12 },
   topBar: { position: 'absolute', top: 0, left: 0, right: 0, borderBottomWidth: StyleSheet.hairlineWidth },

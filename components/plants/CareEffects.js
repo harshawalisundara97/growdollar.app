@@ -26,7 +26,7 @@ function Droplet({ x, delay, fallTo, size }) {
   return (
     <Animated.View style={[{ position: 'absolute', left: x - size / 2, top: 0 }, style]}>
       <Svg width={size} height={size * 1.35} viewBox="0 0 20 27">
-        <Path d="M10 1 C 15 9 19 14 19 18 A 9 9 0 0 1 1 18 C 1 14 5 9 10 1 Z" fill="#7CC4E8" />
+        <Path d="M10 1 C 15 9 19 14 19 18 A 9 9 0 0 1 1 18 C 1 14 5 9 10 1 Z" fill="#5DB4E3" stroke="#2F86B8" strokeWidth={1} />
         <Path d="M6 17 A 4 4 0 0 0 9 22" stroke="#E6F6FF" strokeWidth={2} strokeLinecap="round" fill="none" />
       </Svg>
     </Animated.View>
@@ -44,7 +44,7 @@ function Ripple({ x, y, delay }) {
   }));
   return (
     <Animated.View
-      style={[{ position: 'absolute', left: x - 40, top: y - 8, width: 80, height: 16, borderRadius: 40, borderWidth: 2, borderColor: '#9AD4F0' }, style]}
+      style={[{ position: 'absolute', left: x - 60, top: y - 10, width: 120, height: 20, borderRadius: 60, borderWidth: 2.5, borderColor: '#7CC4E8' }, style]}
     />
   );
 }
@@ -52,10 +52,11 @@ function Ripple({ x, y, delay }) {
 function WaterEffect({ width, plantTop, groundY }) {
   const drops = useMemo(
     () =>
-      Array.from({ length: 9 }).map((_, i) => ({
-        x: width * 0.5 + (i - 4) * (width * 0.045) + (i % 2 ? 6 : -4),
-        delay: i * 55 + (i % 3) * 40,
-        size: 10 + (i % 3) * 3,
+      // Two staggered waves, like a watering can passing over the plant.
+      Array.from({ length: 14 }).map((_, i) => ({
+        x: width * 0.5 + ((i % 7) - 3) * (width * 0.06) + (i % 2 ? 8 : -6),
+        delay: (i % 7) * 50 + Math.floor(i / 7) * 260 + (i % 3) * 30,
+        size: 14 + (i % 3) * 4,
       })),
     [width]
   );
@@ -65,6 +66,7 @@ function WaterEffect({ width, plantTop, groundY }) {
         <Droplet key={i} x={d.x} delay={d.delay} size={d.size} fallTo={Math.max(groundY - 8, plantTop + 40)} />
       ))}
       <Ripple x={width / 2} y={groundY} delay={650} />
+      <Ripple x={width / 2} y={groundY} delay={900} />
     </>
   );
 }
@@ -133,7 +135,7 @@ function Sparkle({ x, y, delay, size, color }) {
   );
 }
 
-function CareSparkles({ width, plantTop, groundY, colors = ['#F4A6BD', '#FFE08A', '#B7E4A1'], count = 8 }) {
+function CareSparkles({ width, plantTop, groundY, colors = ['#F08CA8', '#FFD166', '#9ED487', '#FFFFFF'], count = 12 }) {
   const items = useMemo(
     () =>
       Array.from({ length: count }).map((_, i) => {
@@ -141,7 +143,7 @@ function CareSparkles({ width, plantTop, groundY, colors = ['#F4A6BD', '#FFE08A'
         const rx = width * 0.26;
         const midY = (plantTop + groundY) / 2;
         const ry = Math.max(30, (groundY - plantTop) * 0.45);
-        return { x: width / 2 + Math.cos(a) * rx, y: midY + Math.sin(a) * ry, delay: i * 60, size: 12 + (i % 3) * 5, color: colors[i % colors.length] };
+        return { x: width / 2 + Math.cos(a) * rx, y: midY + Math.sin(a) * ry, delay: i * 55, size: 16 + (i % 3) * 7, color: colors[i % colors.length] };
       }),
     [width, plantTop, groundY, count, colors]
   );
