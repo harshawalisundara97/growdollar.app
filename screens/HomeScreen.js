@@ -1,254 +1,341 @@
-import React, { useEffect, useCallback } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  FlatList,
-  TouchableOpacity,
-  ActivityIndicator,
-  Alert,
-  Pressable,
-} from 'react-native';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withRepeat,
-  withSequence,
-  withTiming,
-  withSpring,
-} from 'react-native-reanimated';
+import React, { useMemo, useState, useCallback } from 'react';
+import { View, StyleSheet, useWindowDimensions, Pressable } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { usePlants } from '../context/PlantContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import AppScreen, { MAX_CONTENT_WIDTH } from '../components/ui/AppScreen';
+import AppText from '../components/ui/AppText';
+import Button from '../components/ui/Button';
+import IconButton from '../components/ui/IconButton';
+import SectionHeader from '../components/ui/SectionHeader';
+import StatTile from '../components/ui/StatTile';
+import EmptyState from '../components/ui/EmptyState';
+import { PlantCardSkeleton, SkeletonBlock } from '../components/ui/Skeleton';
+import Icon from '../components/icons/Icon';
 import PlantCard from '../components/PlantCard';
+import PlantScene from '../components/plants/PlantScene';
+import PlantArt from '../components/plants/PlantArt';
+import useNow from '../hooks/useNow';
+import useReducedMotion from '../hooks/useReducedMotion';
+import {
+  summarizeGarden,
+  computeHealth,
+  needsCare,
+  getStageName,
+  msToNextStage,
+  formatDuration,
+  isFullyGrown,
+  MAX_STAGE,
+} from '../utils/plantMath';
 
-export default function HomeScreen({ navigation }) {
-  const { plants, isLoading } = usePlants();
-  const { user, logout } = useAuth();
+const greeting = (date = new Date()) => {
+  const h = date.getHours();
+  if (h < 5) return 'Good night';
+  if (h < 12) return 'Good morning';
+  if (h < 17) return 'Good afternoon';
+  return 'Good evening';
+};
+
+// Picks the plant to feature: one that needs care, else the newest growing
+// plant, else the newest plant.
+export const pickFeaturedPlant = (plants, now = Date.now()) => {
+  if (!plants?.length) return null;
+  const byNewest = [...plants].sort((a, b) => (b.purchasedAt || 0) - (a.purchasedAt || 0));
+  return byNewest.find((p) => needsCare(p, now)) || byNewest.find((p) => !isFullyGrown(p)) || byNewest[0];
+};
+
+const lowestMetric = (plant, now) => {
+  const h = computeHealth(plant, now);
+  return ['water', 'sunlight', 'care'].reduce((min, m) => (h[m] < h[min] ? m : min), 'water');
+};
+const METRIC_LABEL = { water: 'Water', sunlight: 'Sunlight', care: 'Care' };
+const METRIC_ICON = { water: 'droplet', sunlight: 'sun', care: 'heart' };
+
+function FeaturedPlant({ plant, now, width, onOpen }) {
   const { theme } = useTheme();
-  const styles = createStyles(theme);
-
-  const fabPulse = useSharedValue(1);
-  const emptyAnim = useSharedValue(0);
-
-  useEffect(() => {
-    fabPulse.value = withRepeat(
-      withSequence(
-        withTiming(1.1, { duration: 800 }),
-        withTiming(1, { duration: 800 })
-      ),
-      -1,
-      false
-    );
-  }, []);
-
-  useEffect(() => {
-    if (!isLoading && plants.length === 0) {
-      emptyAnim.value = withSpring(1, { damping: 12, stiffness: 80 });
-    }
-  }, [isLoading, plants.length]);
-
-  const fabAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: fabPulse.value }],
-  }));
-
-  const emptyAnimStyle = useAnimatedStyle(() => ({
-    opacity: emptyAnim.value,
-    transform: [{ translateY: (1 - emptyAnim.value) * 30 }],
-  }));
-
-  const handleFabPress = () => {
-    fabPulse.value = withSpring(0.85, { damping: 5 }, () => {
-      fabPulse.value = withRepeat(
-        withSequence(withTiming(1.1, { duration: 800 }), withTiming(1, { duration: 800 })),
-        -1,
-        false
-      );
-    });
-    navigation.navigate('Purchase');
-  };
-
-  const handleLogout = useCallback(() => {
-    Alert.alert(
-      'Logout',
-      'Are you sure you want to logout?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Logout',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await logout();
-            } catch (error) {
-              Alert.alert('Logout Failed', 'Please try again.');
-            }
-          },
-        },
-      ]
-    );
-  }, [logout]);
-
-  useEffect(() => {
-    navigation.setOptions({
-      headerRight: () => (
-        <TouchableOpacity
-          onPress={handleLogout}
-          style={styles.logoutButton}
-        >
-          <Text style={styles.logoutButtonText}>Logout</Text>
-        </TouchableOpacity>
-      ),
-      headerTitle: user?.name
-        ? `Welcome, ${user.name.split(' ')[0]}! 🌱`
-        : 'My Plants 🌱',
-      headerBackground: () => (
-        <LinearGradient
-          colors={theme.mode === 'dark' ? [theme.colors.primaryDark, theme.colors.primary] : ['#388E3C', '#4CAF50']}
-          start={[0, 0]}
-          end={[1, 0]}
-          style={StyleSheet.absoluteFill}
-        />
-      ),
-    });
-  }, [user, navigation, handleLogout, theme]);
-
-  if (isLoading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={theme.colors.primary} />
-      </View>
-    );
-  }
-
+  const height = Math.round(Math.min(width * 0.95, 360));
+  const grown = isFullyGrown(plant);
+  const remaining = msToNextStage(plant.purchasedAt, plant.growthStage, now);
   return (
-    <View style={styles.container}>
-      {plants.length === 0 ? (
-        <Animated.View style={[styles.emptyContainer, emptyAnimStyle]}>
-          <Text style={styles.emptyEmoji}>🌱</Text>
-          <Text style={styles.emptyText}>No plants yet!</Text>
-          <Text style={styles.emptySubtext}>Start growing your garden</Text>
-          <Pressable
-            style={styles.buyButton}
-            onPress={() => navigation.navigate('Purchase')}
-          >
-            <Text style={styles.buyButtonText}>Buy Your First Plant ($1)</Text>
-          </Pressable>
-        </Animated.View>
-      ) : (
-        <>
-          <FlatList
-            data={plants}
-            keyExtractor={(item) => item.id}
-            renderItem={({ item, index }) => (
-              <PlantCard plant={item} navigation={navigation} animIndex={index} />
-            )}
-            contentContainerStyle={styles.listContainer}
-            numColumns={2}
-            columnWrapperStyle={styles.row}
-          />
-          <Animated.View style={[styles.fabWrapper, fabAnimStyle]}>
-            <TouchableOpacity
-              style={styles.fab}
-              onPress={handleFabPress}
-            >
-              <Text style={styles.fabText}>+</Text>
-            </TouchableOpacity>
-          </Animated.View>
-        </>
-      )}
+    <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Featured plant ${plant.name}. Open details`}>
+      <View style={[{ borderRadius: theme.radius.xxl, overflow: 'hidden' }, theme.shadow.lg]}>
+        <PlantScene type={plant.type} stage={plant.growthStage} color={plant.color} width={width} height={height} variant="hero" />
+        <LinearGradient
+          colors={['rgba(8,26,18,0)', 'rgba(8,26,18,0.55)', 'rgba(8,26,18,0.85)']}
+          style={[StyleSheet.absoluteFill, { top: height * 0.45 }]}
+          pointerEvents="none"
+        />
+        <View style={styles.featuredTop} pointerEvents="none">
+          <View style={[styles.glassPill, { borderRadius: theme.radius.pill }]}>
+            <Icon name="sparkle" size={13} color="#B7E4A1" />
+            <AppText variant="overline" color="#FFFFFF" style={{ marginLeft: 6 }}>
+              Featured
+            </AppText>
+          </View>
+        </View>
+        <View style={styles.featuredBottom}>
+          <View style={{ flex: 1 }}>
+            <AppText variant="h2" color="#FFFFFF" numberOfLines={1}>
+              {plant.name}
+            </AppText>
+            <AppText variant="callout" color="rgba(255,255,255,0.8)" numberOfLines={1}>
+              {getStageName(plant.growthStage)} · Stage {plant.growthStage}/{MAX_STAGE}
+            </AppText>
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
+              <Icon name={grown ? 'award' : 'clock'} size={14} color="#B7E4A1" />
+              <AppText variant="caption" color="#B7E4A1" style={{ marginLeft: 6, fontFamily: theme.fontFamily.bodySemiBold }}>
+                {grown ? 'Fully grown' : remaining > 0 ? `Next stage in ${formatDuration(remaining)}` : 'Next stage any moment'}
+              </AppText>
+            </View>
+          </View>
+          <View style={styles.openButton}>
+            <Icon name="arrowRight" size={20} color="#10291E" />
+          </View>
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+function AttentionRow({ plant, now, onPress }) {
+  const { theme } = useTheme();
+  const c = theme.colors;
+  const metric = lowestMetric(plant, now);
+  const value = computeHealth(plant, now)[metric];
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${plant.name} needs ${METRIC_LABEL[metric].toLowerCase()}, ${Math.round(value)} percent`}
+      style={({ pressed }) => [
+        styles.attention,
+        { backgroundColor: c.elevated, borderRadius: theme.radius.lg, borderColor: c.border, opacity: pressed ? 0.85 : 1 },
+        theme.shadow.sm,
+      ]}
+    >
+      <View style={[styles.attentionArt, { backgroundColor: c.surfaceAlt, borderRadius: theme.radius.md }]}>
+        <PlantArt type={plant.type} stage={plant.growthStage} color={plant.color} size={48} />
+      </View>
+      <View style={{ flex: 1, marginLeft: 12 }}>
+        <AppText variant="title" numberOfLines={1}>
+          {plant.name}
+        </AppText>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
+          <Icon name={METRIC_ICON[metric]} size={13} color={c.danger} />
+          <AppText variant="caption" tone="danger" style={{ marginLeft: 4 }}>
+            {METRIC_LABEL[metric]} at {Math.round(value)}%
+          </AppText>
+        </View>
+      </View>
+      <Icon name="chevronRight" size={18} color={c.textMuted} />
+    </Pressable>
+  );
+}
+
+function GardenSkeleton({ cardWidth }) {
+  const { theme } = useTheme();
+  return (
+    <View accessibilityLabel="Loading your garden">
+      <SkeletonBlock width="55%" height={28} style={{ marginTop: theme.space.xl }} />
+      <SkeletonBlock width="35%" height={14} style={{ marginTop: 10 }} />
+      <SkeletonBlock height={300} radius={theme.radius.xxl} style={{ marginTop: theme.space.xl }} />
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: theme.space.xl }}>
+        <PlantCardSkeleton style={{ width: cardWidth }} />
+        <PlantCardSkeleton style={{ width: cardWidth }} />
+      </View>
     </View>
   );
 }
 
-const createStyles = (theme) => StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
+function HowItWorks() {
+  const { theme } = useTheme();
+  const steps = [
+    { icon: 'sprout', title: 'Plant a seed', text: 'Choose from six plant types.' },
+    { icon: 'droplet', title: 'Care for it', text: 'Water, sunlight and care keep its health up.' },
+    { icon: 'clock', title: 'Watch it grow', text: '11 stages over about 20 hours.' },
+  ];
+  return (
+    <View style={{ marginTop: theme.space.xl }}>
+      {steps.map((s, i) => (
+        <View key={s.title} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: theme.space.base }}>
+          <View style={[styles.stepIcon, { backgroundColor: theme.colors.surfaceAlt }]}>
+            <Icon name={s.icon} size={20} color={theme.colors.accentStrong} />
+          </View>
+          <View style={{ flex: 1, marginLeft: 14 }}>
+            <AppText variant="title">
+              {i + 1}. {s.title}
+            </AppText>
+            <AppText variant="caption" tone="muted">
+              {s.text}
+            </AppText>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+export default function HomeScreen({ navigation }) {
+  const { plants, isLoading, refreshPlants } = usePlants();
+  const { user } = useAuth();
+  const { theme } = useTheme();
+  const reduced = useReducedMotion();
+  const now = useNow(30000);
+  const { width } = useWindowDimensions();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const contentWidth = Math.min(width - theme.space.lg * 2, MAX_CONTENT_WIDTH);
+  const columns = contentWidth < 300 ? 1 : 2;
+  const gap = theme.space.md;
+  const cardWidth = columns === 1 ? contentWidth : (contentWidth - gap) / 2;
+
+  const summary = useMemo(() => summarizeGarden(plants, now), [plants, now]);
+  const featured = useMemo(() => pickFeaturedPlant(plants, now), [plants, now]);
+  const attention = useMemo(() => plants.filter((p) => needsCare(p, now)).slice(0, 3), [plants, now]);
+  const preview = useMemo(() => [...plants].sort((a, b) => (b.purchasedAt || 0) - (a.purchasedAt || 0)).slice(0, 4), [plants]);
+
+  const firstName = (user?.name || '').split(' ')[0];
+  const openPlant = useCallback((plant) => navigation.navigate('PlantDetail', { plant }), [navigation]);
+  const plantSeed = useCallback(() => navigation.navigate('Purchase'), [navigation]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refreshPlants?.();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshPlants]);
+
+  const enter = (i) => (reduced ? undefined : FadeInDown.delay(i * 70).springify().damping(18));
+
+  return (
+    <AppScreen withTabBar refreshing={refreshing} onRefresh={plants.length ? onRefresh : undefined}>
+      <View style={styles.header}>
+        <View style={{ flex: 1 }}>
+          <AppText variant="overline" tone="muted">
+            {new Date(now).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
+          </AppText>
+          <AppText variant="h1" style={{ marginTop: 4 }} accessibilityRole="header">
+            {greeting(new Date(now))}
+            {firstName && firstName !== 'User' ? `, ${firstName}` : ''}
+          </AppText>
+        </View>
+        <IconButton icon="plus" variant="accent" onPress={plantSeed} accessibilityLabel="Plant a new seed" size={48} />
+      </View>
+
+      {isLoading ? (
+        <GardenSkeleton cardWidth={cardWidth} />
+      ) : plants.length === 0 ? (
+        <Animated.View entering={enter(0)}>
+          <View style={[{ borderRadius: theme.radius.xxl, overflow: 'hidden', marginTop: theme.space.base }, theme.shadow.md]}>
+            <PlantScene type="Sunflower" stage={0} color="#FFD700" width={contentWidth} height={Math.min(contentWidth * 0.8, 300)} variant="preview" />
+          </View>
+          <EmptyState
+            title="Your garden is waiting"
+            message="Plant your first seed and watch it grow from a tiny seed into a masterpiece."
+            actionLabel="Plant your first seed"
+            actionIcon="sprout"
+            onAction={plantSeed}
+            style={{ paddingVertical: theme.space.xl }}
+          />
+          <HowItWorks />
+        </Animated.View>
+      ) : (
+        <>
+          {featured ? (
+            <Animated.View entering={enter(0)} style={{ marginTop: theme.space.base }}>
+              <FeaturedPlant plant={featured} now={now} width={contentWidth} onOpen={() => openPlant(featured)} />
+            </Animated.View>
+          ) : null}
+
+          <Animated.View entering={enter(1)} style={{ marginTop: theme.space.xl }}>
+            <View style={styles.statsRow}>
+              <StatTile icon="sprout" label="Total plants" value={summary.total} compact />
+              <View style={{ width: gap }} />
+              <StatTile icon="clock" label="Growing" value={summary.growing} compact />
+            </View>
+            <View style={[styles.statsRow, { marginTop: gap }]}>
+              <StatTile icon="award" label="Fully grown" value={summary.grown} compact />
+              <View style={{ width: gap }} />
+              <StatTile icon="leaf" label="Est. CO₂ offset" value={summary.carbonOffset} decimals={2} unit="kg" compact />
+            </View>
+          </Animated.View>
+
+          <Animated.View entering={enter(2)} style={{ marginTop: theme.space.xxl }}>
+            <SectionHeader eyebrow="Today" title="Needs attention" />
+            {attention.length ? (
+              attention.map((p) => <AttentionRow key={p.id} plant={p} now={now} onPress={() => openPlant(p)} />)
+            ) : (
+              <View style={[styles.allGood, { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.lg }]}>
+                <Icon name="checkCircle" size={22} color={theme.colors.accentStrong} />
+                <AppText variant="callout" tone="secondary" style={{ marginLeft: 10, flex: 1 }}>
+                  Every plant is above 50% water, sunlight and care.
+                </AppText>
+              </View>
+            )}
+          </Animated.View>
+
+          <Animated.View entering={enter(3)} style={{ marginTop: theme.space.xxl }}>
+            <SectionHeader
+              eyebrow={`${summary.total} plant${summary.total === 1 ? '' : 's'}`}
+              title="Your collection"
+              actionLabel={plants.length > 0 ? 'See all' : undefined}
+              onAction={() => navigation.navigate('MyPlants')}
+            />
+            <View style={[styles.grid, { gap }]}>
+              {preview.map((p, i) => (
+                <PlantCard key={p.id} plant={p} onPress={openPlant} animIndex={i} width={cardWidth} now={now} />
+              ))}
+            </View>
+          </Animated.View>
+
+          <Animated.View entering={enter(4)} style={{ marginTop: theme.space.xxl }}>
+            <LinearGradient
+              colors={['#1D4932', '#10291E']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={[styles.cta, { borderRadius: theme.radius.xxl }]}
+            >
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <AppText variant="h2" color="#FFFFFF">
+                  Grow something new
+                </AppText>
+                <AppText variant="callout" color="rgba(255,255,255,0.75)" style={{ marginTop: 6, marginBottom: 16 }}>
+                  Six plant types, each with its own look and estimated impact.
+                </AppText>
+                <Button title="Plant a seed" variant="accent" icon="sprout" size="md" fullWidth={false} onPress={plantSeed} />
+              </View>
+              <PlantArt type="Tulip" stage={8} color="#FF69B4" size={110} />
+            </LinearGradient>
+          </Animated.View>
+        </>
+      )}
+    </AppScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', paddingTop: 16 },
+  featuredTop: { position: 'absolute', top: 14, left: 14 },
+  glassPill: {
+    flexDirection: 'row',
     alignItems: 'center',
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  emptyEmoji: {
-    fontSize: 80,
-    marginBottom: 20,
-  },
-  emptyText: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: theme.colors.text,
-    marginBottom: 10,
-  },
-  emptySubtext: {
-    fontSize: 16,
-    color: theme.colors.textSecondary,
-    marginBottom: 30,
-  },
-  buyButton: {
-    backgroundColor: theme.colors.primary,
-    paddingHorizontal: 30,
-    paddingVertical: 15,
-    borderRadius: 25,
-    elevation: 3,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3.84,
-  },
-  buyButtonText: {
-    color: theme.colors.textInverse,
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  listContainer: {
-    padding: 10,
-  },
-  row: {
-    justifyContent: 'space-between',
-    marginBottom: 10,
-  },
-  fabWrapper: {
-    position: 'absolute',
-    right: 20,
-    bottom: 20,
-  },
-  fab: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: theme.colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    elevation: 5,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-  },
-  fabText: {
-    color: theme.colors.textInverse,
-    fontSize: 30,
-    fontWeight: 'bold',
-  },
-  logoutButton: {
-    marginRight: 15,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: 'rgba(8,26,18,0.45)',
+    borderWidth: 1,
+    borderColor: 'rgba(183,228,161,0.25)',
   },
-  logoutButtonText: {
-    color: theme.colors.textInverse,
-    fontSize: 14,
-    fontWeight: '600',
-  },
+  featuredBottom: { position: 'absolute', left: 18, right: 18, bottom: 18, flexDirection: 'row', alignItems: 'flex-end' },
+  openButton: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#B7E4A1', alignItems: 'center', justifyContent: 'center' },
+  statsRow: { flexDirection: 'row' },
+  attention: { flexDirection: 'row', alignItems: 'center', padding: 10, marginBottom: 10, borderWidth: StyleSheet.hairlineWidth, minHeight: 68 },
+  attentionArt: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  allGood: { flexDirection: 'row', alignItems: 'center', padding: 16 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap' },
+  cta: { flexDirection: 'row', alignItems: 'center', padding: 22, overflow: 'hidden' },
+  stepIcon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
 });
