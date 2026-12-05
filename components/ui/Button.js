@@ -67,6 +67,7 @@ export default function Button({
       accessibilityLabel={accessibilityLabel || title}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ busy: loading }}
+      hitSlop={size === 'sm' ? 4 : undefined}
       style={[shape, variant === 'primary' && theme.shadow.md, style]}
     >
       {palette.gradient ? (

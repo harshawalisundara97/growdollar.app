@@ -39,7 +39,7 @@ export default function Chip({ label, icon, selected = false, onPress, tone = 'd
   );
   if (!onPress) return body;
   return (
-    <PressableScale onPress={onPress} accessibilityState={{ selected }} accessibilityLabel={label}>
+    <PressableScale onPress={onPress} accessibilityState={{ selected }} accessibilityLabel={label} hitSlop={{ top: 4, bottom: 4 }}>
       {body}
     </PressableScale>
   );
