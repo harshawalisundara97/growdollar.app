@@ -1,205 +1,105 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, Dimensions } from 'react-native';
-import Svg, { Line, Circle, Text as SvgText } from 'react-native-svg';
+import React, { useEffect } from 'react';
+import { View, StyleSheet } from 'react-native';
+import Animated, { useSharedValue, useAnimatedStyle, withRepeat, withTiming, cancelAnimation } from 'react-native-reanimated';
+import AppText from './ui/AppText';
+import Surface from './ui/Surface';
+import Icon from './icons/Icon';
 import { useTheme } from '../context/ThemeContext';
+import useReducedMotion from '../hooks/useReducedMotion';
+import {
+  STAGE_NAMES,
+  MAX_STAGE,
+  HOURS_PER_STAGE,
+  MS_PER_HOUR,
+  formatDuration,
+} from '../utils/plantMath';
 
-const { width } = Dimensions.get('window');
+const formatWhen = (ts) =>
+  new Date(ts).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-export default function GrowthTimeline({ plant }) {
-  const { theme } = useTheme();
-  const styles = createStyles(theme);
-  const stages = [
-    'Seed',
-    'Sprout',
-    'Young',
-    'Growing',
-    'Budding',
-    'Flowering',
-    'Maturing',
-    'Full Bloom',
-    'Mature',
-    'Fully Grown',
-    'Masterpiece',
-  ];
-
-  const growthHistory = plant.growthHistory || [{ stage: 0, timestamp: plant.purchasedAt }];
-  const currentStage = plant.growthStage || 0;
-
-  const getTimeLabel = (timestamp) => {
-    const date = new Date(timestamp);
-    const now = Date.now();
-    const hoursAgo = (now - new Date(timestamp).getTime()) / (1000 * 60 * 60);
-    
-    if (hoursAgo < 1) return 'Just now';
-    if (hoursAgo < 24) return `${Math.floor(hoursAgo)}h ago`;
-    if (hoursAgo < 48) return 'Yesterday';
-    return date.toLocaleDateString();
-  };
-
+function PulseDot({ color }) {
+  const reduced = useReducedMotion();
+  const t = useSharedValue(0);
+  useEffect(() => {
+    if (reduced) return undefined;
+    t.value = withRepeat(withTiming(1, { duration: 1400 }), -1, false);
+    return () => cancelAnimation(t);
+  }, [reduced, t]);
+  const ring = useAnimatedStyle(() => ({ opacity: 0.6 * (1 - t.value), transform: [{ scale: 1 + t.value * 1.4 }] }));
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Growth Timeline</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scrollView}>
-        <View style={styles.timelineContainer}>
-          {stages.map((stage, index) => {
-            const isCompleted = index <= currentStage;
-            const isCurrent = index === currentStage;
-            const milestone = growthHistory.find(m => m.stage === index);
-            
-            return (
-              <View key={index} style={styles.timelineItem}>
-                <View style={styles.timelineLine}>
-                  {index < stages.length - 1 && (
-                    <View
-                      style={[
-                        styles.line,
-                        isCompleted && styles.lineCompleted,
-                      ]}
-                    />
-                  )}
-                  <View
-                    style={[
-                      styles.circle,
-                      isCompleted && styles.circleCompleted,
-                      isCurrent && styles.circleCurrent,
-                    ]}
-                  >
-                    {isCompleted && (
-                      <View style={styles.innerCircle} />
-                    )}
-                  </View>
-                </View>
-                <Text
-                  style={[
-                    styles.stageLabel,
-                    isCompleted && styles.stageLabelCompleted,
-                  ]}
-                  numberOfLines={2}
-                >
-                  {stage}
-                </Text>
-                {milestone && (
-                  <Text style={styles.timeLabel}>
-                    {getTimeLabel(milestone.timestamp)}
-                  </Text>
-                )}
-                {isCurrent && (
-                  <View style={styles.currentBadge}>
-                    <Text style={styles.currentBadgeText}>Current</Text>
-                  </View>
-                )}
-              </View>
-            );
-          })}
-        </View>
-      </ScrollView>
+    <View style={styles.dotWrap}>
+      <Animated.View style={[styles.pulse, { backgroundColor: color }, ring]} />
+      <View style={[styles.dot, { backgroundColor: color, width: 16, height: 16, borderRadius: 8 }]} />
     </View>
   );
 }
 
-const createStyles = (theme) => StyleSheet.create({
-  container: {
-    backgroundColor: theme.colors.surface,
-    padding: 15,
-    borderRadius: 10,
-    marginVertical: 10,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.22,
-    shadowRadius: 2.22,
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: theme.colors.text,
-    marginBottom: 15,
-  },
-  scrollView: {
-    marginHorizontal: -15,
-  },
-  timelineContainer: {
-    flexDirection: 'row',
-    paddingHorizontal: 15,
-    minWidth: width - 30,
-  },
-  timelineItem: {
-    alignItems: 'center',
-    marginRight: 20,
-    width: 80,
-  },
-  timelineLine: {
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  line: {
-    position: 'absolute',
-    top: 10,
-    left: 10,
-    width: 60,
-    height: 3,
-    backgroundColor: theme.colors.border,
-    zIndex: 0,
-  },
-  lineCompleted: {
-    backgroundColor: theme.colors.primary,
-  },
-  circle: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: theme.colors.border,
-    borderWidth: 3,
-    borderColor: theme.colors.surface,
-    zIndex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  circleCompleted: {
-    backgroundColor: theme.colors.primary,
-    borderColor: theme.colors.primary,
-  },
-  circleCurrent: {
-    backgroundColor: theme.colors.primary,
-    borderColor: theme.colors.primary,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-  },
-  innerCircle: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: theme.colors.textInverse,
-  },
-  stageLabel: {
-    fontSize: 11,
-    color: theme.colors.textMuted,
-    textAlign: 'center',
-    marginTop: 5,
-    minHeight: 30,
-  },
-  stageLabelCompleted: {
-    color: theme.colors.text,
-    fontWeight: '600',
-  },
-  timeLabel: {
-    fontSize: 9,
-    color: theme.colors.textMuted,
-    marginTop: 2,
-    textAlign: 'center',
-  },
-  currentBadge: {
-    backgroundColor: theme.colors.primary,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 8,
-    marginTop: 4,
-  },
-  currentBadgeText: {
-    color: theme.colors.textInverse,
-    fontSize: 8,
-    fontWeight: 'bold',
-  },
-});
+/**
+ * Vertical growth timeline. Stage times are derived from the purchase time
+ * (growth is strictly 2 h per stage), so past stages show when they were
+ * reached and future stages show when they are expected.
+ */
+export default function GrowthTimeline({ plant, now = Date.now() }) {
+  const { theme } = useTheme();
+  const c = theme.colors;
+  const current = Math.min(plant.growthStage || 0, MAX_STAGE);
+  const purchasedAt = plant.purchasedAt;
 
+  return (
+    <Surface padding="lg" radius="xl" style={{ marginTop: theme.space.lg }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: theme.space.base }}>
+        <Icon name="calendar" size={20} color={c.accentStrong} />
+        <AppText variant="h3" style={{ marginLeft: 8 }} accessibilityRole="header">
+          Growth timeline
+        </AppText>
+      </View>
+      {STAGE_NAMES.map((name, i) => {
+        const reachedAt = purchasedAt + i * HOURS_PER_STAGE * MS_PER_HOUR;
+        const done = i < current;
+        const isCurrent = i === current;
+        const color = done || isCurrent ? c.accentStrong : c.track;
+        const last = i === STAGE_NAMES.length - 1;
+        return (
+          <View
+            key={name}
+            style={styles.row}
+            accessible
+            accessibilityLabel={`Stage ${i}, ${name}. ${done || isCurrent ? `Reached ${formatWhen(reachedAt)}` : `Expected in ${formatDuration(reachedAt - now)}`}${isCurrent ? '. Current stage' : ''}`}
+          >
+            <View style={styles.rail}>
+              {isCurrent ? (
+                <PulseDot color={c.accentStrong} />
+              ) : (
+                <View style={styles.dotWrap}>
+                  <View style={[styles.dot, { backgroundColor: done ? color : 'transparent', borderColor: color }]}>
+                    {done ? <Icon name="check" size={9} color={c.onPrimary} strokeWidth={3} /> : null}
+                  </View>
+                </View>
+              )}
+              {!last ? <View style={[styles.line, { backgroundColor: i < current ? c.accentStrong : c.track }]} /> : null}
+            </View>
+            <View style={{ flex: 1, paddingBottom: last ? 0 : 14 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <AppText variant={isCurrent ? 'title' : 'callout'} color={done || isCurrent ? c.text : c.textMuted}>
+                  {name}
+                </AppText>
+                <AppText variant="caption" color={isCurrent ? c.accentStrong : c.textMuted}>
+                  {isCurrent ? 'Now' : done ? formatWhen(reachedAt) : `in ${formatDuration(reachedAt - now)}`}
+                </AppText>
+              </View>
+            </View>
+          </View>
+        );
+      })}
+    </Surface>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row' },
+  rail: { width: 28, alignItems: 'center' },
+  dotWrap: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
+  dot: { width: 14, height: 14, borderRadius: 7, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  pulse: { position: 'absolute', width: 16, height: 16, borderRadius: 8 },
+  line: { width: 2, flex: 1, marginVertical: 2, borderRadius: 1, minHeight: 10 },
+});
