@@ -51,12 +51,14 @@ function TabItem({ route, focused, onPress, onLongPress, theme }) {
             pillStyle,
           ]}
         />
-        <Icon name={meta.icon} size={21} color={focused ? activeFg : c.textMuted} />
-        {focused ? (
-          <AppText variant="caption" color={activeFg} style={{ marginLeft: 6, fontFamily: theme.fontFamily.bodySemiBold }} numberOfLines={1}>
-            {meta.label}
-          </AppText>
-        ) : null}
+        <View style={styles.front}>
+          <Icon name={meta.icon} size={21} color={focused ? activeFg : c.textMuted} />
+          {focused ? (
+            <AppText variant="caption" color={activeFg} style={{ marginLeft: 6, fontFamily: theme.fontFamily.bodySemiBold }} numberOfLines={1}>
+              {meta.label}
+            </AppText>
+          ) : null}
+        </View>
       </View>
     </Pressable>
   );
@@ -97,10 +99,12 @@ export default function BottomNavigation({ state, navigation }) {
                   accessibilityState={{ selected: focused }}
                   accessibilityLabel="AI plant scan"
                   scaleTo={0.9}
-                  style={[styles.centerButton, theme.shadow.md]}
+                  style={[styles.centerButton, { borderColor: focused ? (theme.mode === 'dark' ? c.accent : '#1D4932') : c.tabBar }, theme.shadow.md]}
                 >
                   <LinearGradient colors={['#CFEDBF', '#9ED487']} style={[StyleSheet.absoluteFill, { borderRadius: 30 }]} />
-                  <Icon name="scan" size={26} color="#10291E" />
+                  <View style={styles.front}>
+                    <Icon name="scan" size={26} color="#10291E" />
+                  </View>
                 </PressableScale>
               </View>
             );
@@ -150,7 +154,7 @@ const styles = StyleSheet.create({
     marginTop: -26,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 4,
-    borderColor: 'rgba(255,255,255,0.0)',
+    borderWidth: 3,
   },
+  front: { flexDirection: 'row', alignItems: 'center', zIndex: 1 },
 });
