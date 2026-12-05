@@ -97,7 +97,8 @@ describe('PurchaseScreen (simulated payment)', () => {
     const navigation = nav();
     renderWithProviders(<PurchaseScreen navigation={navigation} />);
     fireEvent.press(screen.getByLabelText('Rose'));
-    fireEvent(screen.getByLabelText('Save planting location'), 'valueChange', false);
+    fireEvent.press(screen.getByLabelText('Save planting location'));
+    expect(screen.getByLabelText('Save planting location').props.accessibilityState).toEqual({ checked: false });
     const started = Date.now();
     await act(async () => fireEvent.press(screen.getByLabelText('Plant Rose')));
     await waitFor(() => screen.getByText('Seed planted'), { timeout: 4000 });

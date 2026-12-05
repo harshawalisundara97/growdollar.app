@@ -6,6 +6,7 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useTheme } from '../../context/ThemeContext';
 import PlantScene from '../plants/PlantScene';
 import AppText from '../ui/AppText';
+import Icon from '../icons/Icon';
 import { MAX_CONTENT_WIDTH } from '../ui/AppScreen';
 
 // Shared auth layout: nature scene on top, form sheet below.
@@ -24,9 +25,12 @@ export default function AuthLayout({ title, subtitle, sceneType = 'Tree', sceneS
           <View style={{ height: sceneH + 32 }}>
             <PlantScene type={sceneType} stage={sceneStage} color={sceneColor} width={width} height={sceneH + 32} variant="hero" />
             <View style={[styles.brand, { top: insets.top + 12 }]}>
-              <AppText variant="h3" color="#FFFFFF" style={styles.brandText}>
-                GrowDollar
-              </AppText>
+              <View style={styles.brandPill} accessibilityRole="header">
+                <Icon name="leaf" size={16} color="#B7E4A1" />
+                <AppText variant="title" color="#FFFFFF" style={{ marginLeft: 6, fontFamily: theme.fontFamily.displayBold }}>
+                  GrowDollar
+                </AppText>
+              </View>
             </View>
           </View>
           <View style={[styles.sheet, { backgroundColor: c.background, borderTopLeftRadius: theme.radius.xxl, borderTopRightRadius: theme.radius.xxl, paddingHorizontal: theme.space.lg }]}>
@@ -50,6 +54,6 @@ export default function AuthLayout({ title, subtitle, sceneType = 'Tree', sceneS
 
 const styles = StyleSheet.create({
   brand: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
-  brandText: { textShadowColor: 'rgba(0,0,0,0.25)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } },
+  brandPill: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: 'rgba(16,41,30,0.55)' },
   sheet: { flex: 1, marginTop: -32, paddingTop: 28 },
 });

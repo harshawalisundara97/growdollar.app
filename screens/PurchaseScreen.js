@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Switch, StyleSheet, Platform, useWindowDimensions } from 'react-native';
+import { View, Switch, Pressable, StyleSheet, Platform, useWindowDimensions } from 'react-native';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
 import Animated, { FadeIn, FadeInDown, ZoomIn } from 'react-native-reanimated';
@@ -253,7 +253,13 @@ export default function PurchaseScreen({ navigation }) {
       </View>
 
       <Surface padding="base" radius="lg" style={{ marginTop: theme.space.md }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Pressable
+          onPress={() => setSaveLocation((v) => !v)}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: saveLocation }}
+          accessibilityLabel="Save planting location"
+          style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48 }}
+        >
           <View style={[styles.iconBadge, { backgroundColor: c.surfaceAlt }]}>
             <Icon name="mapPin" size={18} color={c.accentStrong} />
           </View>
@@ -268,9 +274,10 @@ export default function PurchaseScreen({ navigation }) {
             onValueChange={setSaveLocation}
             trackColor={{ true: c.accentStrong, false: c.track }}
             thumbColor={Platform.OS === 'android' ? '#FFFFFF' : undefined}
-            accessibilityLabel="Save planting location"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
           />
-        </View>
+        </Pressable>
       </Surface>
 
       <Surface padding="base" radius="lg" style={{ marginTop: theme.space.md }}>

@@ -258,7 +258,7 @@ export default function Icon({ name, size = 22, color, strokeWidth = 1.8, fill =
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      style={style}
+      style={[{ flexShrink: 0 }, style]}
       accessible={!!accessibilityLabel}
       accessibilityLabel={accessibilityLabel}
     >

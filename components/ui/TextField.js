@@ -49,7 +49,7 @@ const TextField = forwardRef(function TextField(
             setFocused(false);
             onBlur?.(e);
           }}
-          style={[theme.typography.body, { flex: 1, color: c.text, paddingVertical: 14 }]}
+          style={[theme.typography.body, { flex: 1, minWidth: 0, color: c.text, paddingVertical: 14 }]}
         />
         {secure ? (
           <Pressable

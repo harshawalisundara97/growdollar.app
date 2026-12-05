@@ -89,7 +89,7 @@ export default function ProfileScreen() {
       <View style={{ flexDirection: 'row', marginTop: theme.space.md }}>
         <StatTile compact icon="sprout" value={summary.total} label="Plants" style={{ marginRight: 8 }} />
         <StatTile compact icon="award" value={summary.grown} label="Fully grown" style={{ marginRight: 8 }} />
-        <StatTile compact icon="cloud" value={summary.carbonOffset} decimals={1} unit="kg" label="Est. CO₂" />
+        <StatTile compact icon="cloud" value={summary.carbonOffset} decimals={2} unit="kg" label="Est. CO₂" />
       </View>
 
       <SectionHeader title="Appearance" style={{ marginTop: theme.space.xxl }} />

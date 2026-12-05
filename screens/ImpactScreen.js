@@ -92,7 +92,7 @@ export default function ImpactScreen({ navigation }) {
       ) : (
         <>
           <Animated.View entering={FadeInDown.duration(400)}>
-            <LinearGradient colors={c.heroGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.hero, { borderRadius: theme.radius.xxl, marginTop: theme.space.xl }]}>
+            <LinearGradient colors={c.heroGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.hero, { borderRadius: theme.radius.xxl, marginTop: theme.space.xl }, theme.mode === 'dark' && styles.heroDark]}>
               <AppText variant="overline" color="#B7E4A1">
                 Estimated CO₂ offset
               </AppText>
@@ -187,6 +187,7 @@ export default function ImpactScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   hero: { padding: 22 },
+  heroDark: { borderWidth: 1, borderColor: 'rgba(183,228,161,0.18)' },
   typeRow: { flexDirection: 'row', alignItems: 'center' },
   typeArt: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
