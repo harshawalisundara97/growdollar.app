@@ -1,57 +1,69 @@
+import { Platform } from 'react-native';
 import { lightColors, darkColors } from './colors';
+import {
+  palette,
+  spacing,
+  radius,
+  iconSize,
+  fontFamily,
+  typography as typeScale,
+  motion,
+  touchTarget,
+} from './tokens';
 
-export const spacing = {
-  xs: 4,
-  sm: 8,
-  md: 16,
-  lg: 24,
-  xl: 32,
-  xxl: 48,
+// Resolve the type scale into ready-to-spread RN text styles.
+const resolveTypography = () => {
+  const out = {};
+  Object.entries(typeScale).forEach(([key, { family, ...rest }]) => {
+    out[key] = { fontFamily: fontFamily[family], ...rest };
+  });
+  return out;
 };
 
-export const radius = {
-  sm: 6,
-  md: 12,
-  lg: 20,
-  pill: 999,
-};
+export const typography = resolveTypography();
 
-export const typography = {
-  h1: { fontSize: 28, fontWeight: '700' },
-  h2: { fontSize: 22, fontWeight: '700' },
-  h3: { fontSize: 18, fontWeight: '600' },
-  body: { fontSize: 15, fontWeight: '400' },
-  caption: { fontSize: 13, fontWeight: '400' },
-  button: { fontSize: 16, fontWeight: '600' },
+export const shadow = (colors) => {
+  const dark = colors.mode === 'dark';
+  const base = (y, blur, opacity, elevation) =>
+    Platform.select({
+      android: { elevation },
+      default: {
+        shadowColor: colors.shadow,
+        shadowOffset: { width: 0, height: y },
+        shadowOpacity: dark ? Math.min(opacity * 2.5, 0.6) : opacity,
+        shadowRadius: blur,
+      },
+    });
+  return {
+    none: {},
+    sm: base(2, 6, 0.06, 2),
+    md: base(6, 16, 0.1, 5),
+    lg: base(14, 30, 0.16, 10),
+  };
 };
-
-export const shadow = (colors) => ({
-  sm: {
-    shadowColor: colors.mode === 'dark' ? '#000' : '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: colors.mode === 'dark' ? 0.4 : 0.08,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  md: {
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: colors.mode === 'dark' ? 0.5 : 0.12,
-    shadowRadius: 6,
-    elevation: 4,
-  },
-});
 
 export function buildTheme(mode) {
   const colors = mode === 'dark' ? darkColors : lightColors;
   return {
     mode,
     colors,
-    spacing,
+    palette,
+    spacing: {
+      ...spacing,
+      // legacy aliases used by older screens
+      md: spacing.base,
+      lg: spacing.xl,
+      xl: spacing.xxl,
+    },
+    space: spacing,
     radius,
+    iconSize,
+    fontFamily,
     typography,
+    motion,
+    touchTarget,
     shadow: shadow(colors),
   };
 }
 
-export { lightColors, darkColors };
+export { lightColors, darkColors, palette };
