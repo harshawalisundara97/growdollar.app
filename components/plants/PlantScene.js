@@ -121,10 +121,18 @@ export default function PlantScene({
   const night = sky === 'night';
 
   const groundY = height * (variant === 'card' ? 0.8 : 0.82);
-  const plantSize = Math.min(width * (variant === 'card' ? 0.92 : 0.86), groundY * 1.05);
+  const s = Math.floor(stage || 0);
+  // Camera framing: young plants are drawn small inside the 200-unit art box,
+  // so zoom in on them. The target height still rises with the stage, so
+  // growth stays visible from one stage to the next.
+  const baseSize = Math.min(width * (variant === 'card' ? 0.92 : 0.86), groundY * 1.05);
+  const naturalH = (baseSize * (BASE_Y - plantTopY(type, s))) / VIEWBOX;
+  const targetH = (groundY - height * 0.14) * (0.4 + (0.4 * s) / MAX_STAGE);
+  const maxZoom = Math.min(2.2, (width * 1.3) / baseSize);
+  const zoom = Math.max(1, Math.min(maxZoom, targetH / Math.max(naturalH, 1)));
+  const plantSize = baseSize * zoom;
   // Align the art's soil line (BASE_Y) with the scene's ground line.
   const plantTopPx = groundY - (plantSize * BASE_Y) / VIEWBOX;
-  const s = Math.floor(stage || 0);
   const artTop = plantTopPx + (plantSize * plantTopY(type, s)) / VIEWBOX;
   const motion = animated && !reduced;
 

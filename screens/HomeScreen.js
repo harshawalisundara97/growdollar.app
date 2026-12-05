@@ -10,13 +10,14 @@ import AppText from '../components/ui/AppText';
 import Button from '../components/ui/Button';
 import IconButton from '../components/ui/IconButton';
 import SectionHeader from '../components/ui/SectionHeader';
-import StatTile from '../components/ui/StatTile';
+import ProgressBar from '../components/ui/ProgressBar';
 import EmptyState from '../components/ui/EmptyState';
 import { PlantCardSkeleton, SkeletonBlock } from '../components/ui/Skeleton';
 import Icon from '../components/icons/Icon';
 import PlantCard from '../components/PlantCard';
 import PlantScene from '../components/plants/PlantScene';
 import PlantArt from '../components/plants/PlantArt';
+import useCountUp from '../hooks/useCountUp';
 import useNow from '../hooks/useNow';
 import useReducedMotion from '../hooks/useReducedMotion';
 import {
@@ -27,6 +28,7 @@ import {
   msToNextStage,
   formatDuration,
   isFullyGrown,
+  lifecycleProgress,
   MAX_STAGE,
 } from '../utils/plantMath';
 
@@ -55,18 +57,16 @@ const METRIC_ICON = { water: 'droplet', sunlight: 'sun', care: 'heart' };
 
 function FeaturedPlant({ plant, now, width, onOpen }) {
   const { theme } = useTheme();
-  const height = Math.round(Math.min(width * 0.95, 360));
+  const sceneH = Math.round(Math.min(width * 0.78, 320));
   const grown = isFullyGrown(plant);
   const remaining = msToNextStage(plant.purchasedAt, plant.growthStage, now);
+  const progress = lifecycleProgress(plant.purchasedAt, now);
   return (
-    <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Featured plant ${plant.name}. Open details`}>
-      <View style={[{ borderRadius: theme.radius.xxl, overflow: 'hidden' }, theme.shadow.lg]}>
-        <PlantScene type={plant.type} stage={plant.growthStage} color={plant.color} width={width} height={height} variant="hero" />
-        <LinearGradient
-          colors={['rgba(8,26,18,0)', 'rgba(8,26,18,0.55)', 'rgba(8,26,18,0.85)']}
-          style={[StyleSheet.absoluteFill, { top: height * 0.45 }]}
-          pointerEvents="none"
-        />
+    <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Featured plant ${plant.name}, ${getStageName(plant.growthStage)}. Open details`}>
+      <View style={[{ borderRadius: theme.radius.xxl, overflow: 'hidden', backgroundColor: '#10291E' }, theme.shadow.lg]}>
+        <PlantScene type={plant.type} stage={plant.growthStage} color={plant.color} width={width} height={sceneH} variant="hero" />
+        {/* soft blend from the scene's ground into the info band */}
+        <LinearGradient colors={['rgba(16,41,30,0)', '#10291E']} style={[styles.featuredBlend, { top: sceneH - 56 }]} pointerEvents="none" />
         <View style={styles.featuredTop} pointerEvents="none">
           <View style={[styles.glassPill, { borderRadius: theme.radius.pill }]}>
             <Icon name="sparkle" size={13} color="#B7E4A1" />
@@ -75,27 +75,60 @@ function FeaturedPlant({ plant, now, width, onOpen }) {
             </AppText>
           </View>
         </View>
-        <View style={styles.featuredBottom}>
-          <View style={{ flex: 1 }}>
-            <AppText variant="h2" color="#FFFFFF" numberOfLines={1}>
-              {plant.name}
-            </AppText>
-            <AppText variant="callout" color="rgba(255,255,255,0.8)" numberOfLines={1}>
-              {getStageName(plant.growthStage)} · Stage {plant.growthStage}/{MAX_STAGE}
-            </AppText>
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
+        <View style={styles.featuredInfo}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ flex: 1 }}>
+              <AppText variant="h2" color="#FFFFFF" numberOfLines={1}>
+                {plant.name}
+              </AppText>
+              <AppText variant="callout" color="rgba(255,255,255,0.78)" numberOfLines={1} style={{ marginTop: 2 }}>
+                {getStageName(plant.growthStage)} · Stage {plant.growthStage} of {MAX_STAGE}
+              </AppText>
+            </View>
+            <View style={styles.openButton}>
+              <Icon name="arrowRight" size={20} color="#10291E" />
+            </View>
+          </View>
+          <ProgressBar progress={progress} height={6} color="#B7E4A1" trackColor="rgba(255,255,255,0.14)" style={{ marginTop: 14 }} accessibilityLabel="Growth progress" />
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Icon name={grown ? 'award' : 'clock'} size={14} color="#B7E4A1" />
               <AppText variant="caption" color="#B7E4A1" style={{ marginLeft: 6, fontFamily: theme.fontFamily.bodySemiBold }}>
                 {grown ? 'Fully grown' : remaining > 0 ? `Next stage in ${formatDuration(remaining)}` : 'Next stage any moment'}
               </AppText>
             </View>
-          </View>
-          <View style={styles.openButton}>
-            <Icon name="arrowRight" size={20} color="#10291E" />
+            <AppText variant="caption" color="rgba(255,255,255,0.7)">
+              {Math.round(progress * 100)}% grown
+            </AppText>
           </View>
         </View>
       </View>
     </Pressable>
+  );
+}
+
+function StatCell({ value, decimals = 0, unit, label, divider }) {
+  const { theme } = useTheme();
+  const c = theme.colors;
+  const animated = useCountUp(Number(value) || 0);
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${label}: ${Number(value || 0).toFixed(decimals)}${unit ? ` ${unit}` : ''}`}
+      style={[styles.statCell, divider && { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: c.border }]}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+        <AppText variant="statSmall">{animated.toFixed(decimals)}</AppText>
+        {unit ? (
+          <AppText variant="caption" tone="muted" style={{ marginLeft: 2 }}>
+            {unit}
+          </AppText>
+        ) : null}
+      </View>
+      <AppText variant="caption" tone="muted" numberOfLines={1} style={{ marginTop: 2 }}>
+        {label}
+      </AppText>
+    </View>
   );
 }
 
@@ -115,8 +148,8 @@ function AttentionRow({ plant, now, onPress }) {
         theme.shadow.sm,
       ]}
     >
-      <View style={[styles.attentionArt, { backgroundColor: c.surfaceAlt, borderRadius: theme.radius.md }]}>
-        <PlantArt type={plant.type} stage={plant.growthStage} color={plant.color} size={48} />
+      <View style={[styles.attentionArt, { borderRadius: theme.radius.md }]}>
+        <PlantScene type={plant.type} stage={plant.growthStage} color={plant.color} width={56} height={56} variant="card" animated={false} />
       </View>
       <View style={{ flex: 1, marginLeft: 12 }}>
         <AppText variant="title" numberOfLines={1}>
@@ -252,15 +285,11 @@ export default function HomeScreen({ navigation }) {
           ) : null}
 
           <Animated.View entering={enter(1)} style={{ marginTop: theme.space.xl }}>
-            <View style={styles.statsRow}>
-              <StatTile icon="sprout" label="Total plants" value={summary.total} compact />
-              <View style={{ width: gap }} />
-              <StatTile icon="clock" label="Growing" value={summary.growing} compact />
-            </View>
-            <View style={[styles.statsRow, { marginTop: gap }]}>
-              <StatTile icon="award" label="Fully grown" value={summary.grown} compact />
-              <View style={{ width: gap }} />
-              <StatTile icon="leaf" label="Est. CO₂ offset" value={summary.carbonOffset} decimals={2} unit="kg" compact />
+            <View style={[styles.statsRow, { backgroundColor: theme.colors.elevated, borderRadius: theme.radius.lg, borderColor: theme.colors.border }, theme.shadow.sm]}>
+              <StatCell label="Plants" value={summary.total} />
+              <StatCell label="Growing" value={summary.growing} divider />
+              <StatCell label="Grown" value={summary.grown} divider />
+              <StatCell label="Est. CO₂" value={summary.carbonOffset} decimals={2} unit="kg" divider />
             </View>
           </Animated.View>
 
@@ -329,11 +358,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(183,228,161,0.25)',
   },
-  featuredBottom: { position: 'absolute', left: 18, right: 18, bottom: 18, flexDirection: 'row', alignItems: 'flex-end' },
+  featuredBlend: { position: 'absolute', left: 0, right: 0, height: 56 },
+  featuredInfo: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 18 },
+  statCell: { flex: 1, paddingVertical: 14, paddingHorizontal: 10 },
   openButton: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#B7E4A1', alignItems: 'center', justifyContent: 'center' },
-  statsRow: { flexDirection: 'row' },
+  statsRow: { flexDirection: 'row', borderWidth: StyleSheet.hairlineWidth },
   attention: { flexDirection: 'row', alignItems: 'center', padding: 10, marginBottom: 10, borderWidth: StyleSheet.hairlineWidth, minHeight: 68 },
-  attentionArt: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  attentionArt: { width: 56, height: 56, overflow: 'hidden' },
   allGood: { flexDirection: 'row', alignItems: 'center', padding: 16 },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   cta: { flexDirection: 'row', alignItems: 'center', padding: 22, overflow: 'hidden' },

@@ -45,11 +45,8 @@ export function HealthDots({ health }) {
   const color = (v) => (v >= 80 ? c.success : v >= 50 ? c.sunlight : c.danger);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center' }} accessible accessibilityLabel={`Water ${Math.round(health.water)}%, sunlight ${Math.round(health.sunlight)}%, care ${Math.round(health.care)}%`}>
-      {['water', 'sunlight', 'care'].map((m) => (
-        <View key={m} style={{ flexDirection: 'row', alignItems: 'center', marginRight: 8 }}>
-          <Icon name={META[m].icon} size={12} color={color(health[m])} />
-          <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: color(health[m]), marginLeft: 2 }} />
-        </View>
+      {['water', 'sunlight', 'care'].map((m, i) => (
+        <Icon key={m} name={META[m].icon} size={13} strokeWidth={2.2} color={color(health[m])} style={{ marginLeft: i ? 5 : 0 }} />
       ))}
     </View>
   );
