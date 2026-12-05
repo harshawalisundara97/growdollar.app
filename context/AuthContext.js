@@ -87,13 +87,15 @@ export const AuthProvider = ({ children }) => {
 
   const signup = async (name, email, password) => {
     try {
-      const { error } = await supabase.auth.signUp({
+      const { data, error } = await supabase.auth.signUp({
         email,
         password,
         options: { data: { name } },
       });
       if (error) throw error;
-      return { success: true };
+      // When e-mail confirmation is enabled Supabase returns no session:
+      // the user must confirm before they can sign in.
+      return { success: true, needsConfirmation: !data?.session };
     } catch (error) {
       console.error('Signup error:', error);
       return { success: false, error: friendlyAuthError(error) };

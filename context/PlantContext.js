@@ -1,6 +1,11 @@
 import React, { createContext, useState, useEffect, useContext, useRef } from 'react';
 import { supabase, isSupabaseConfigured } from '../config/supabase';
 import { useAuth } from './AuthContext';
+import {
+  computeEnvironmentalImpact,
+  computeGrowthStage,
+  HEALTH_TIMESTAMP_KEYS,
+} from '../utils/plantMath';
 
 const PlantContext = createContext();
 
@@ -10,25 +15,6 @@ export const usePlants = () => {
     throw new Error('usePlants must be used within a PlantProvider');
   }
   return context;
-};
-
-const CARBON_PER_STAGE = {
-  Tree: 2.5,
-  Sunflower: 0.1,
-  Rose: 0.15,
-  Cactus: 0.2,
-  Tulip: 0.1,
-  'Cherry Blossom': 1.0,
-};
-
-const computeEnvironmentalImpact = (type, growthStage) => {
-  const baseCarbon = CARBON_PER_STAGE[type] || 0.1;
-  const carbonOffset = (baseCarbon * growthStage) / 10;
-  return {
-    carbonOffset: parseFloat(carbonOffset.toFixed(2)),
-    oxygenProduced: parseFloat((carbonOffset * 0.73).toFixed(2)),
-    treesEquivalent: parseFloat((carbonOffset / 22).toFixed(4)),
-  };
 };
 
 // --- row <-> app-shape mapping -------------------------------------------
@@ -64,6 +50,10 @@ const plantToRow = (plant, userId) => ({
   ai_insights: plant.aiInsights || [],
 });
 
+// Plants that failed to save are kept in memory only and flagged so the UI
+// can tell the user; they must never be written with update().
+const isPersistable = (plant) => !plant.isLocalOnly;
+
 export const PlantProvider = ({ children }) => {
   const { user } = useAuth();
   const [plants, setPlants] = useState([]);
@@ -75,9 +65,7 @@ export const PlantProvider = ({ children }) => {
     computeEnvironmentalImpact(plant.type, plant.growthStage);
 
   const recomputeGrowth = (plant, now = Date.now()) => {
-    const elapsed = now - (plant.purchasedAt || now);
-    const hoursElapsed = elapsed / (1000 * 60 * 60);
-    const newGrowthStage = Math.min(Math.floor(hoursElapsed / 2), 10);
+    const newGrowthStage = computeGrowthStage(plant.purchasedAt, now);
 
     const growthHistory = [...(plant.growthHistory || [{ stage: 0, timestamp: plant.purchasedAt }])];
     const lastStage = growthHistory[growthHistory.length - 1]?.stage ?? 0;
@@ -95,8 +83,8 @@ export const PlantProvider = ({ children }) => {
   };
 
   const persistPlant = async (plant) => {
-    if (!isSupabaseConfigured || !user) return;
-    const { changed, ...row } = plantToRow(plant, user.uid);
+    if (!isSupabaseConfigured || !user || !isPersistable(plant)) return;
+    const row = plantToRow(plant, user.uid);
     const { error } = await supabase.from('plants').update(row).eq('id', plant.id);
     if (error) console.error('Error saving plant:', error);
   };
@@ -149,6 +137,9 @@ export const PlantProvider = ({ children }) => {
       const now = Date.now();
       const recomputed = plantsRef.current.map((plant) => recomputeGrowth(plant, now));
       const toPersist = recomputed.filter((p) => p.changed);
+      // Skip the state update when nothing advanced: avoids re-rendering
+      // every screen once a minute. Countdown UIs tick via useNow().
+      if (toPersist.length === 0) return;
       setPlants(recomputed.map(({ changed, ...plant }) => plant));
       toPersist.forEach(({ changed, ...plant }) => persistPlant(plant));
     }, 60000);
@@ -203,18 +194,16 @@ export const PlantProvider = ({ children }) => {
       return inserted;
     } catch (error) {
       console.error('Failed to persist new plant:', error);
-      const localPlant = { ...newPlant, id: Date.now().toString() };
+      const localPlant = { ...newPlant, id: Date.now().toString(), isLocalOnly: true };
       setPlants((prev) => [...prev, localPlant]);
       return localPlant;
     }
   };
 
-  const METRIC_TIMESTAMP_KEYS = { water: 'lastWatered', sunlight: 'lastSunlight', care: 'lastCared' };
-
   const updatePlantHealth = async (plantId, metric, value) => {
-    const timestampKey = METRIC_TIMESTAMP_KEYS[metric];
+    const timestampKey = HEALTH_TIMESTAMP_KEYS[metric];
     let updatedPlant;
-    const updatedPlants = plants.map((plant) => {
+    const updatedPlants = plantsRef.current.map((plant) => {
       if (plant.id === plantId) {
         updatedPlant = {
           ...plant,
@@ -228,13 +217,14 @@ export const PlantProvider = ({ children }) => {
       }
       return plant;
     });
+    plantsRef.current = updatedPlants;
     setPlants(updatedPlants);
     if (updatedPlant) await persistPlant(updatedPlant);
   };
 
   const addPlantPhoto = async (plantId, photoUri) => {
     let updatedPlant;
-    const updatedPlants = plants.map((plant) => {
+    const updatedPlants = plantsRef.current.map((plant) => {
       if (plant.id === plantId) {
         const newPhoto = { uri: photoUri, timestamp: Date.now(), growthStage: plant.growthStage };
         updatedPlant = { ...plant, photos: [...(plant.photos || []), newPhoto] };
@@ -242,14 +232,17 @@ export const PlantProvider = ({ children }) => {
       }
       return plant;
     });
+    plantsRef.current = updatedPlants;
     setPlants(updatedPlants);
     if (updatedPlant) await persistPlant(updatedPlant);
   };
 
   const deletePlant = async (plantId) => {
-    const updatedPlants = plants.filter((plant) => plant.id !== plantId);
+    const target = plantsRef.current.find((plant) => plant.id === plantId);
+    const updatedPlants = plantsRef.current.filter((plant) => plant.id !== plantId);
+    plantsRef.current = updatedPlants;
     setPlants(updatedPlants);
-    if (isSupabaseConfigured && user) {
+    if (isSupabaseConfigured && user && target && isPersistable(target)) {
       const { error } = await supabase.from('plants').delete().eq('id', plantId);
       if (error) console.error('Error deleting plant:', error);
     }
@@ -258,6 +251,7 @@ export const PlantProvider = ({ children }) => {
   const value = {
     plants,
     isLoading,
+    refreshPlants: loadPlants,
     addPlant,
     deletePlant,
     updatePlantGrowth,
