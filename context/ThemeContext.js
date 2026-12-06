@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { buildTheme } from '../theme';
 
 const THEME_STORAGE_KEY = '@growdollar_theme_mode';
+export const THEME_PREFERENCES = ['light', 'dark', 'system'];
 
 const ThemeContext = createContext();
 
@@ -15,37 +16,59 @@ export const useTheme = () => {
   return context;
 };
 
+const systemMode = () => (Appearance.getColorScheme() === 'dark' ? 'dark' : 'light');
+
 export const ThemeProvider = ({ children }) => {
-  const [mode, setMode] = useState(Appearance.getColorScheme() === 'dark' ? 'dark' : 'light');
+  // preference: what the user chose; mode: what is actually rendered
+  const [preference, setPreference] = useState('system');
+  const [systemScheme, setSystemScheme] = useState(systemMode());
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
     (async () => {
       try {
         const saved = await AsyncStorage.getItem(THEME_STORAGE_KEY);
-        if (saved === 'light' || saved === 'dark') {
-          setMode(saved);
+        if (THEME_PREFERENCES.includes(saved)) {
+          setPreference(saved);
         }
+      } catch (e) {
+        // fall back to system preference
       } finally {
         setIsLoaded(true);
       }
     })();
   }, []);
 
-  const setThemeMode = useCallback(async (nextMode) => {
-    setMode(nextMode);
-    await AsyncStorage.setItem(THEME_STORAGE_KEY, nextMode);
+  useEffect(() => {
+    const sub = Appearance.addChangeListener(({ colorScheme }) => {
+      setSystemScheme(colorScheme === 'dark' ? 'dark' : 'light');
+    });
+    return () => sub?.remove?.();
   }, []);
 
+  const mode = preference === 'system' ? systemScheme : preference;
+
+  const setThemePreference = useCallback(async (next) => {
+    if (!THEME_PREFERENCES.includes(next)) return;
+    setPreference(next);
+    try {
+      await AsyncStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch (e) {
+      // non-fatal: preference applies for this session
+    }
+  }, []);
+
+  // Back-compat API used by existing code.
+  const setThemeMode = setThemePreference;
   const toggleTheme = useCallback(() => {
-    setThemeMode(mode === 'dark' ? 'light' : 'dark');
-  }, [mode, setThemeMode]);
+    setThemePreference(mode === 'dark' ? 'light' : 'dark');
+  }, [mode, setThemePreference]);
 
   const theme = useMemo(() => buildTheme(mode), [mode]);
 
   const value = useMemo(
-    () => ({ theme, mode, setThemeMode, toggleTheme, isLoaded }),
-    [theme, mode, setThemeMode, toggleTheme, isLoaded]
+    () => ({ theme, mode, preference, setThemePreference, setThemeMode, toggleTheme, isLoaded }),
+    [theme, mode, preference, setThemePreference, setThemeMode, toggleTheme, isLoaded]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

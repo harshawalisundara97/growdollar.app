@@ -1,274 +1,298 @@
-import React, { useEffect, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  Alert,
-  Dimensions,
-} from 'react-native';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { View, StyleSheet, Platform, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
+import Animated, {
+  useSharedValue,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  interpolate,
+  Extrapolation,
+} from 'react-native-reanimated';
 import { usePlants } from '../context/PlantContext';
 import { useTheme } from '../context/ThemeContext';
-import PlantVisualization from '../components/PlantVisualization';
+import { useToast } from '../components/feedback/ToastProvider';
+import { useConfirm } from '../components/feedback/ConfirmDialog';
+import PlantScene from '../components/plants/PlantScene';
+import GrowthProgress from '../components/garden/GrowthProgress';
 import GrowthTimeline from '../components/GrowthTimeline';
-import PhotoGallery from '../components/PhotoGallery';
-import LocationMap from '../components/LocationMap';
 import PlantHealthMetrics from '../components/PlantHealthMetrics';
 import EnvironmentalImpact from '../components/EnvironmentalImpact';
+import PhotoGallery from '../components/PhotoGallery';
+import LocationMap from '../components/LocationMap';
+import AppText from '../components/ui/AppText';
+import Surface from '../components/ui/Surface';
+import Button from '../components/ui/Button';
+import IconButton from '../components/ui/IconButton';
+import Chip from '../components/ui/Chip';
+import Icon from '../components/icons/Icon';
+import { MAX_CONTENT_WIDTH } from '../components/ui/AppScreen';
+import useNow from '../hooks/useNow';
+import useReducedMotion from '../hooks/useReducedMotion';
+import {
+  MAX_STAGE,
+  getStageName,
+  isFullyGrown,
+  lifecycleProgress,
+  msToFullGrowth,
+  formatDuration,
+} from '../utils/plantMath';
 
-const { width } = Dimensions.get('window');
+const CARE_TOAST = {
+  water: { type: 'water', text: 'Watered. Water level is now' },
+  sunlight: { type: 'sun', text: 'Sunlight given. Sunlight is now' },
+  care: { type: 'care', text: 'Cared for. Care is now' },
+};
 
+const formatPlanted = (ts) =>
+  new Date(ts).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+// Signature screen: immersive scene + growth, care, impact, photos, location.
 export default function PlantDetailScreen({ route, navigation }) {
   const { plant: initialPlant } = route.params || {};
   const { plants, deletePlant, updatePlantHealth, addPlantPhoto } = usePlants();
-  const [plant, setPlant] = useState(initialPlant || null);
-  const plantId = initialPlant?.id;
   const { theme } = useTheme();
-  const styles = createStyles(theme);
+  const c = theme.colors;
+  const toast = useToast();
+  const confirm = useConfirm();
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const reduced = useReducedMotion();
+  const now = useNow(30000);
+  const [plant, setPlant] = useState(initialPlant || null);
+  const [effect, setEffect] = useState(null);
+  const plantId = initialPlant?.id;
+  const prevStage = useRef(initialPlant?.growthStage ?? null);
 
+  // Keep in sync with context; leave the screen if the plant was removed.
   useEffect(() => {
     if (!plantId) return;
-    const updatedPlant = plants.find((p) => p.id === plantId);
-    if (updatedPlant) {
-      setPlant(updatedPlant);
-    } else {
-      navigation.goBack();
-    }
+    const updated = plants.find((p) => p.id === plantId);
+    if (updated) setPlant(updated);
+    else navigation.goBack();
   }, [plants, plantId, navigation]);
 
-  const handleDelete = () => {
-    Alert.alert(
-      'Delete Plant',
-      `Are you sure you want to delete ${plant.name}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => deletePlant(plant.id),
-        },
-      ]
-    );
-  };
+  // Celebrate a real stage change (driven by the existing 60 s growth tick).
+  useEffect(() => {
+    if (!plant) return;
+    const prev = prevStage.current;
+    prevStage.current = plant.growthStage;
+    if (prev != null && plant.growthStage > prev) {
+      setEffect({ type: 'stageUp', id: Date.now() });
+      if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      toast.show(`${plant.name} reached ${getStageName(plant.growthStage)}.`, { type: 'success', title: 'New growth stage' });
+    }
+  }, [plant, toast]);
 
-  const getGrowthPercentage = () => {
-    return Math.min(((plant.growthStage ?? 0) / 10) * 100, 100);
-  };
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((e) => {
+    scrollY.value = e.contentOffset.y;
+  });
 
-  const getGrowthStageName = () => {
-    const stages = [
-      'Seed',
-      'Sprout',
-      'Young Plant',
-      'Growing',
-      'Budding',
-      'Flowering',
-      'Maturing',
-      'Full Bloom',
-      'Mature',
-      'Fully Grown',
-      'Masterpiece',
-    ];
-    return stages[Math.min(plant.growthStage ?? 0, 10)];
-  };
+  const heroH = Math.min(Math.max(height * 0.52, 340), 480);
 
-  const getHoursSincePurchase = () => {
-    const elapsed = Date.now() - plant.purchasedAt;
-    return (elapsed / (1000 * 60 * 60)).toFixed(1);
-  };
+  const heroStyle = useAnimatedStyle(() => {
+    if (reduced) return {};
+    const y = scrollY.value;
+    return {
+      // Hidden once fully covered, so it never shows past the end of the sheet.
+      opacity: interpolate(y, [heroH * 0.95, heroH * 1.1], [1, 0], Extrapolation.CLAMP),
+      transform: [
+        { translateY: y < 0 ? y : Math.min(y, heroH * 1.1) * 0.45 },
+        { scale: interpolate(y, [-160, 0], [1.25, 1], Extrapolation.CLAMP) },
+      ],
+    };
+  }, [reduced, heroH]);
 
-  const getTimeToNextStage = () => {
-    const nextStage = plant.growthStage + 1;
-    if (nextStage > 10) return 'Fully grown!';
-    const hoursNeeded = nextStage * 2;
-    const elapsed = Date.now() - plant.purchasedAt;
-    const hoursElapsed = elapsed / (1000 * 60 * 60);
-    const hoursRemaining = hoursNeeded - hoursElapsed;
-    if (hoursRemaining <= 0) return 'Growing now...';
-    return `${hoursRemaining.toFixed(1)} hours`;
+  const topBarStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [heroH * 0.55, heroH * 0.8], [0, 1], Extrapolation.CLAMP),
+  }));
+  // The stage chip makes way for the collapsed title.
+  const chipStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [heroH * 0.4, heroH * 0.6], [1, 0], Extrapolation.CLAMP),
+  }));
+
+  const handleCare = useCallback(
+    (metric, value) => {
+      setEffect({ type: metric, id: Date.now() });
+      const t = CARE_TOAST[metric];
+      toast.show(`${t.text} ${Math.round(value)}%.`, { type: t.type, duration: 1800 });
+    },
+    [toast]
+  );
+
+  const handleAlreadyFull = useCallback(
+    (metric) => toast.show(`${metric === 'sunlight' ? 'Sunlight' : metric === 'water' ? 'Water' : 'Care'} is already at 100%.`, { type: 'info', duration: 1800 }),
+    [toast]
+  );
+
+  const handleDelete = async () => {
+    const ok = await confirm({
+      title: `Remove ${plant.name}?`,
+      message: plant.isLocalOnly
+        ? 'This plant only exists on this device and will be removed.'
+        : 'This permanently deletes the plant, its care history and photos from your account.',
+      confirmLabel: 'Delete plant',
+      destructive: true,
+      icon: 'trash',
+    });
+    if (!ok) return;
+    try {
+      await deletePlant(plant.id);
+      // The sync effect above navigates back once the plant is gone.
+    } catch (e) {
+      toast.show('Could not delete the plant. Please try again.', { type: 'error' });
+    }
   };
 
   if (!plant) return null;
 
+  const grown = isFullyGrown(plant);
+  const lifecycle = Math.round(lifecycleProgress(plant.purchasedAt, now) * 100);
+
   return (
-    <ScrollView style={styles.container}>
-      <View style={styles.plantContainer}>
-        <PlantVisualization
-          plantType={plant.type}
-          growthStage={plant.growthStage}
+    <View style={{ flex: 1, backgroundColor: c.background, overflow: 'hidden' }}>
+      <StatusBar style="light" />
+
+      <Animated.View style={[styles.hero, { height: heroH }, heroStyle]}>
+        <PlantScene
+          type={plant.type}
+          stage={plant.growthStage}
           color={plant.color}
-          size={width * 0.7}
+          width={width}
+          height={heroH}
+          variant="hero"
+          effect={effect}
+          style={{ alignSelf: 'center' }}
         />
-      </View>
+        <LinearGradient colors={['rgba(8,26,18,0.45)', 'transparent']} style={[styles.topShade, { height: insets.top + 80 }]} pointerEvents="none" />
+      </Animated.View>
 
-      <View style={styles.infoContainer}>
-        <Text style={styles.plantName}>{plant.name}</Text>
-        <Text style={styles.plantType}>{plant.type}</Text>
+      <Animated.ScrollView
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingTop: heroH - 36, flexGrow: 1 }}
+      >
+        <View
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: c.background,
+              borderTopLeftRadius: theme.radius.xxl,
+              borderTopRightRadius: theme.radius.xxl,
+              paddingHorizontal: theme.space.lg,
+              paddingBottom: insets.bottom + theme.space.huge,
+            },
+          ]}
+        >
+          <View style={{ width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center' }}>
+            <View style={[styles.grabber, { backgroundColor: c.track }]} />
 
-        <View style={styles.statsContainer}>
-          <View style={styles.statCard}>
-            <Text style={styles.statLabel}>Growth Stage</Text>
-            <Text style={styles.statValue}>{getGrowthStageName()}</Text>
-            <Text style={styles.statSubtext}>Stage {plant.growthStage}/10</Text>
-          </View>
-
-          <View style={styles.statCard}>
-            <Text style={styles.statLabel}>Progress</Text>
-            <Text style={styles.statValue}>{getGrowthPercentage().toFixed(0)}%</Text>
-            <View style={styles.progressBar}>
-              <View
-                style={[styles.progressFill, { width: `${getGrowthPercentage()}%` }]}
-              />
+            <AppText variant="overline" tone="accent">
+              {plant.type}
+            </AppText>
+            <AppText variant="h1" accessibilityRole="header" style={{ marginTop: 4 }}>
+              {plant.name}
+            </AppText>
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6 }}>
+              <Icon name="calendar" size={14} color={c.textMuted} />
+              <AppText variant="caption" tone="muted" style={{ marginLeft: 6 }}>
+                Planted {formatPlanted(plant.purchasedAt)}
+              </AppText>
             </View>
+
+            {plant.isLocalOnly ? (
+              <View style={[styles.warning, { borderRadius: theme.radius.md, backgroundColor: theme.mode === 'dark' ? 'rgba(255,138,115,0.14)' : '#F7DCD5' }]}>
+                <Icon name="alert" size={16} color={c.danger} />
+                <AppText variant="caption" color={c.danger} style={{ marginLeft: 8, flex: 1 }}>
+                  This plant couldn't be saved to your account and will disappear when the app restarts.
+                </AppText>
+              </View>
+            ) : null}
+
+            <Surface padding="lg" radius="xl" style={{ marginTop: theme.space.lg }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <GrowthProgress plant={plant} now={now} size={116} showCaption={false} />
+                <View style={{ flex: 1, marginLeft: theme.space.base }}>
+                  <AppText variant="overline" tone="muted">
+                    Growth
+                  </AppText>
+                  <AppText variant="h3" style={{ marginTop: 2 }}>
+                    {getStageName(plant.growthStage)}
+                  </AppText>
+                  <AppText variant="callout" tone="secondary" style={{ marginTop: 4 }}>
+                    {grown
+                      ? 'Fully grown — this plant has reached its final stage.'
+                      : `${lifecycle}% of its life cycle · fully grown in ${formatDuration(msToFullGrowth(plant.purchasedAt, now))}`}
+                  </AppText>
+                  <AppText variant="caption" tone="muted" style={{ marginTop: 6 }}>
+                    Growing for {formatDuration(now - plant.purchasedAt)} · 2 h per stage
+                  </AppText>
+                </View>
+              </View>
+            </Surface>
+
+            <PlantHealthMetrics
+              plant={plant}
+              now={now}
+              onUpdateHealth={updatePlantHealth}
+              onCare={handleCare}
+              onAlreadyFull={handleAlreadyFull}
+            />
+
+            <GrowthTimeline plant={plant} now={now} />
+
+            <EnvironmentalImpact plant={plant} />
+
+            <PhotoGallery plant={plant} onAddPhoto={addPlantPhoto} />
+
+            <LocationMap plant={plant} />
+
+            <Button
+              title="Delete plant"
+              icon="trash"
+              variant="ghost"
+              onPress={handleDelete}
+              style={{ marginTop: theme.space.xxl }}
+              accessibilityHint="Asks for confirmation before deleting"
+            />
           </View>
         </View>
+      </Animated.ScrollView>
 
-        <View style={styles.timeContainer}>
-          <Text style={styles.timeLabel}>⏱ Time Growing:</Text>
-          <Text style={styles.timeValue}>{getHoursSincePurchase()} hours</Text>
-        </View>
+      {/* Solid top bar that fades in once the hero scrolls away */}
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.topBar, { height: insets.top + 60, backgroundColor: c.background, borderBottomColor: c.border }, topBarStyle]}
+      >
+        <AppText variant="title" numberOfLines={1} style={{ marginTop: insets.top + 18, marginHorizontal: 72, textAlign: 'center' }}>
+          {plant.name}
+        </AppText>
+      </Animated.View>
 
-        <View style={styles.timeContainer}>
-          <Text style={styles.timeLabel}>🌱 Next Stage:</Text>
-          <Text style={styles.timeValue}>{getTimeToNextStage()}</Text>
-        </View>
-
-        <GrowthTimeline plant={plant} />
-
-        <PlantHealthMetrics
-          plant={plant}
-          onUpdateHealth={updatePlantHealth}
-        />
-
-        <EnvironmentalImpact plant={plant} />
-
-        <PhotoGallery
-          plant={plant}
-          onAddPhoto={addPlantPhoto}
-        />
-
-        <LocationMap plant={plant} />
-
-        <TouchableOpacity style={styles.deleteButton} onPress={handleDelete}>
-          <Text style={styles.deleteButtonText}>Delete Plant</Text>
-        </TouchableOpacity>
+      <View style={[styles.controls, { top: insets.top + 8 }]} pointerEvents="box-none">
+        <IconButton icon="chevronLeft" variant="glass" onPress={() => navigation.goBack()} accessibilityLabel="Back" />
+        <Animated.View style={chipStyle} pointerEvents="none">
+          <Chip
+            label={grown ? 'Masterpiece' : `Stage ${plant.growthStage} of ${MAX_STAGE}`}
+            icon={grown ? 'award' : 'sprout'}
+            tone="glass"
+          />
+        </Animated.View>
       </View>
-    </ScrollView>
+    </View>
   );
 }
 
-const createStyles = (theme) => StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-  },
-  plantContainer: {
-    backgroundColor: theme.colors.surface,
-    padding: 30,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 300,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  infoContainer: {
-    padding: 20,
-  },
-  plantName: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: theme.colors.text,
-    marginBottom: 5,
-    textAlign: 'center',
-  },
-  plantType: {
-    fontSize: 18,
-    color: theme.colors.textSecondary,
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-  statsContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 20,
-  },
-  statCard: {
-    flex: 1,
-    backgroundColor: theme.colors.surface,
-    padding: 15,
-    borderRadius: 10,
-    marginHorizontal: 5,
-    alignItems: 'center',
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.22,
-    shadowRadius: 2.22,
-  },
-  statLabel: {
-    fontSize: 12,
-    color: theme.colors.textSecondary,
-    marginBottom: 5,
-  },
-  statValue: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: theme.colors.primary,
-    marginBottom: 5,
-  },
-  statSubtext: {
-    fontSize: 10,
-    color: theme.colors.textMuted,
-  },
-  progressBar: {
-    width: '100%',
-    height: 8,
-    backgroundColor: theme.colors.border,
-    borderRadius: 4,
-    marginTop: 5,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: theme.colors.primary,
-    borderRadius: 4,
-  },
-  timeContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: theme.colors.surface,
-    padding: 15,
-    borderRadius: 10,
-    marginBottom: 10,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.22,
-    shadowRadius: 2.22,
-  },
-  timeLabel: {
-    fontSize: 16,
-    color: theme.colors.text,
-    fontWeight: '600',
-  },
-  timeValue: {
-    fontSize: 16,
-    color: theme.colors.primary,
-    fontWeight: 'bold',
-  },
-  deleteButton: {
-    backgroundColor: theme.colors.danger,
-    padding: 15,
-    borderRadius: 10,
-    alignItems: 'center',
-    marginTop: 20,
-  },
-  deleteButtonText: {
-    color: theme.colors.textInverse,
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
+const styles = StyleSheet.create({
+  hero: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden' },
+  topShade: { position: 'absolute', top: 0, left: 0, right: 0 },
+  sheet: { paddingTop: 12, minHeight: 400, flexGrow: 1 },
+  grabber: { width: 40, height: 4, borderRadius: 2, alignSelf: 'center', marginBottom: 16 },
+  warning: { flexDirection: 'row', alignItems: 'flex-start', padding: 12, marginTop: 12 },
+  topBar: { position: 'absolute', top: 0, left: 0, right: 0, borderBottomWidth: StyleSheet.hairlineWidth },
+  controls: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
 });
-

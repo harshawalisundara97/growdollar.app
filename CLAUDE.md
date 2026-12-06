@@ -8,10 +8,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 npm start          # Start Expo dev server
 npm run android    # Run on Android
 npm run ios        # Run on iOS
-npm run web        # Run on web
+npm run web        # Run on web (webpack; not a target of the mobile redesign)
+npm test           # Jest (jest-expo + React Native Testing Library)
 ```
 
-No lint or test scripts are configured. There is no testing infrastructure in this project.
+Tests live in `__tests__/`; shared render helpers and fixtures in `test-utils/`. `jest.setup.js` mocks native modules, and Jest maps `config/supabase` to `config/supabase.example.js` (unconfigured, so no network). CI (`.github/workflows/ci.yml`) runs the tests and `expo export` for Android and iOS. No lint script is configured.
 
 ## Architecture
 
@@ -22,7 +23,9 @@ No lint or test scripts are configured. There is no testing infrastructure in th
 Manual stack navigation via `@react-navigation/native-stack`. `App.js` is the entry point and renders a `RootNavigator` that conditionally shows one of two stacks based on auth state:
 
 - **AuthStack**: Login → SignUp
-- **AppStack**: Home → Purchase → PlantDetail
+- **AppStack**: MainTabs (bottom tabs: Home/Garden, Impact, Scan, Profile, rendered by `components/navigation/BottomNavigation.js`) → Purchase, PlantDetail, MyPlants
+
+All screens use `headerShown: false` and draw their own headers (`components/ui/AppHeader`).
 
 ### State Management
 
@@ -31,7 +34,9 @@ Two React Contexts (no Redux/Zustand):
 - **`context/AuthContext.js`** — Supabase Auth state (login, signup, logout, user profile from the `profiles` table). Exposes `useAuth()`.
 - **`context/PlantContext.js`** — Plant collection synced to the Supabase `plants` table, scoped to the signed-in user via Row Level Security. Growth stages auto-advance based on elapsed time; an interval runs every 60 seconds and persists any stage changes back to Supabase. Exposes `usePlants()`.
 
-Both contexts wrap the entire app in `App.js` (`ThemeProvider > AuthProvider > PlantProvider`), so `PlantProvider` can read the signed-in user from `useAuth()`.
+Provider order in `App.js`: `SafeAreaProvider > ThemeProvider > AuthProvider > PlantProvider > ToastProvider > ConfirmDialogProvider > NavigationContainer`, so `PlantProvider` can read the signed-in user from `useAuth()`. Use `useToast()` and `useConfirm()` instead of `Alert.alert`.
+
+- **`context/ThemeContext.js`** — light/dark/system preference (persisted in AsyncStorage). `theme` comes from `theme/index.js` (`buildTheme`) with tokens in `theme/tokens.js`; use `theme.space`, `theme.typography`, `theme.radius`, `theme.motion`. Fonts (Fraunces display, Inter body) load in `App.js` from `theme/fonts.js`.
 
 ### Supabase
 
@@ -43,6 +48,8 @@ Config lives in `config/supabase.js` (copy from `config/supabase.example.js` if 
 `context/PlantContext.js` maps between the app's camelCase plant shape and the table's snake_case columns (`rowToPlant` / `plantToRow`).
 
 ### Plant Growth Model
+
+All rules live in `utils/plantMath.js` (growth, health decay, care boost, impact, formatting). Import from there rather than re-deriving formulas. Health does **not** affect growth.
 
 - 11 stages (Seed → Masterpiece), each stage takes 2 hours (20 hours total)
 - Growth stage is computed from time elapsed since purchase
@@ -57,17 +64,16 @@ Health metrics decay rates: water −2%/hr, sunlight −1.5%/hr, care −1%/hr. 
 
 ### Components
 
-- `PlantCard` — plant summary card used in `HomeScreen` (FlatList)
-- `PlantVisualization` — SVG-based plant rendering that reflects growth stage (used in `PlantDetailScreen`)
-- `GrowthTimeline` — horizontal 11-stage scrollable timeline (used in `PlantDetailScreen`)
-- `PlantHealthMetrics` — water/sunlight/care progress bars with action buttons (used in `PlantDetailScreen`)
-- `PhotoGallery` — camera/gallery photo capture via `expo-image-picker` (used in `PlantDetailScreen`)
-- `LocationMap` — `react-native-maps` showing purchase location with reverse geocoding (used in `PlantDetailScreen`)
-- `EnvironmentalImpact` — carbon offset and oxygen production metrics (used in `PlantDetailScreen`)
+- `components/plants/` — `PlantArt` (layered SVG per type and stage), `PlantScene` (sky, hills, ambient motion, care effects; respects reduced motion), `CareEffects`
+- `components/garden/` — `GrowthProgress` (stage ring), `HealthIndicator` / `HealthDots`
+- `components/ui/` — design-system primitives (AppScreen, AppHeader, AppText, Button, IconButton, Chip, Surface, TextField, SegmentedControl, StatTile, ProgressRing, ProgressBar, Skeleton, EmptyState, SectionHeader)
+- `components/icons/Icon.js` — SVG icon set (no emoji in UI)
+- Plant detail sections: `PlantHealthMetrics` (care panel), `GrowthTimeline`, `EnvironmentalImpact`, `PhotoGallery`, `LocationMap`
+- `PlantCard` — collection card used in Home and MyPlants
 
 ### Payment
 
-Purchase is **simulated** (1.5 s fake delay, no real charge). To add real payments, replace the `await new Promise(resolve => setTimeout(resolve, 1500))` block in `PurchaseScreen.js` with Stripe (`@stripe/stripe-react-native`), `expo-in-app-purchases`, or a similar provider.
+Purchase is **simulated** (1.5 s fake delay, no real charge). To add real payments, replace the simulated step (`SIMULATED_PAYMENT_MS`) in `PurchaseScreen.js` with Stripe (`@stripe/stripe-react-native`), `expo-in-app-purchases`, or a similar provider.
 
 Git & Release Workflow — Follow Strictly
 

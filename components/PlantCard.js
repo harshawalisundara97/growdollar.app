@@ -1,140 +1,117 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withSpring,
-  withTiming,
-  withDelay,
-} from 'react-native-reanimated';
-import PlantVisualization from './PlantVisualization';
+import React, { useEffect } from 'react';
+import { View, StyleSheet } from 'react-native';
+import Animated, { useSharedValue, useAnimatedStyle, withDelay, withSpring, withTiming } from 'react-native-reanimated';
+import PressableScale from './ui/PressableScale';
+import AppText from './ui/AppText';
+import ProgressBar from './ui/ProgressBar';
+import Chip from './ui/Chip';
+import Icon from './icons/Icon';
+import PlantScene from './plants/PlantScene';
+import { HealthDots } from './garden/HealthIndicator';
 import { useTheme } from '../context/ThemeContext';
+import useReducedMotion from '../hooks/useReducedMotion';
+import {
+  MAX_STAGE,
+  getStageName,
+  lifecycleProgress,
+  msToNextStage,
+  formatDuration,
+  computeHealth,
+  isFullyGrown,
+  needsCare,
+} from '../utils/plantMath';
 
-export default function PlantCard({ plant, navigation, animIndex = 0 }) {
-  const [barWidth, setBarWidth] = useState(0);
+/**
+ * Collection card for a plant.
+ * Backwards compatible: `navigation` + `animIndex` still work.
+ */
+export default function PlantCard({ plant, navigation, onPress, animIndex = 0, width = 168, now = Date.now(), style }) {
   const { theme } = useTheme();
-  const styles = createStyles(theme);
-
-  const entryY = useSharedValue(30);
-  const entryOp = useSharedValue(0);
-  const pressScale = useSharedValue(1);
-  const barFill = useSharedValue(0);
+  const c = theme.colors;
+  const reduced = useReducedMotion();
+  const enter = useSharedValue(reduced ? 1 : 0);
 
   useEffect(() => {
-    const delay = animIndex * 70;
-    entryY.value = withDelay(delay, withSpring(0, { damping: 14, stiffness: 120 }));
-    entryOp.value = withDelay(delay, withTiming(1, { duration: 300 }));
-  }, []);
-
-  useEffect(() => {
-    if (barWidth > 0) {
-      const target = barWidth * Math.min((plant.growthStage ?? 0) / 10, 1);
-      barFill.value = withDelay(
-        animIndex * 70 + 200,
-        withTiming(target, { duration: 600 })
-      );
-    }
-  }, [barWidth]);
+    if (reduced) return;
+    enter.value = withDelay(Math.min(animIndex, 8) * theme.motion.stagger, withSpring(1, theme.motion.spring.gentle));
+  }, [animIndex, reduced, enter, theme.motion]);
 
   const entryStyle = useAnimatedStyle(() => ({
-    opacity: entryOp.value,
-    transform: [{ translateY: entryY.value }],
+    opacity: withTiming(enter.value > 0.05 ? 1 : 0, { duration: 250 }),
+    transform: [{ translateY: (1 - enter.value) * 24 }],
   }));
 
-  const pressStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pressScale.value }],
-  }));
+  const grown = isFullyGrown(plant);
+  const health = computeHealth(plant, now);
+  const attention = needsCare(plant, now);
+  const remaining = msToNextStage(plant.purchasedAt, plant.growthStage, now);
+  const sceneH = width * 0.82;
 
-  const barFillStyle = useAnimatedStyle(() => ({
-    width: barFill.value,
-  }));
-
-  const getGrowthStageName = () => {
-    const stages = [
-      'Seed', 'Sprout', 'Young', 'Growing', 'Budding',
-      'Flowering', 'Maturing', 'Full Bloom', 'Mature', 'Fully Grown', 'Masterpiece',
-    ];
-    return stages[Math.min(plant.growthStage ?? 0, 10)];
+  const handlePress = () => {
+    if (onPress) onPress(plant);
+    else navigation?.navigate('PlantDetail', { plant });
   };
 
   return (
-    <Animated.View style={[entryStyle, pressStyle]}>
-      <TouchableOpacity
-        style={styles.card}
-        onPress={() => navigation.navigate('PlantDetail', { plant })}
-        onPressIn={() => {
-          pressScale.value = withSpring(0.95, { damping: 15, stiffness: 300 });
-        }}
-        onPressOut={() => {
-          pressScale.value = withSpring(1, { damping: 15, stiffness: 300 });
-        }}
-        activeOpacity={1}
+    <Animated.View style={[{ width }, entryStyle, style]}>
+      <PressableScale
+        onPress={handlePress}
+        accessibilityLabel={`${plant.name}, ${plant.type}, ${getStageName(plant.growthStage)}, stage ${plant.growthStage} of ${MAX_STAGE}${attention ? ', needs care' : ''}`}
+        accessibilityHint="Opens plant details"
+        style={[styles.card, { backgroundColor: c.elevated, borderRadius: theme.radius.xl, borderColor: c.border }, theme.shadow.md]}
       >
-        <View style={styles.plantVisual}>
-          <PlantVisualization
-            plantType={plant.type}
-            growthStage={plant.growthStage}
+        <View style={{ borderRadius: theme.radius.lg, overflow: 'hidden' }}>
+          <PlantScene
+            type={plant.type}
+            stage={plant.growthStage}
             color={plant.color}
-            size={100}
+            width={width - 16}
+            height={sceneH}
+            variant="card"
+            animated={false}
           />
+          <View style={styles.badges}>
+            {grown ? <Chip label="Grown" icon="award" tone="lime" /> : null}
+            {attention ? <Chip label="Needs care" icon="droplet" tone="warning" style={{ marginTop: grown ? 4 : 0 }} /> : null}
+          </View>
         </View>
-        <Text style={styles.plantName} numberOfLines={1}>
-          {plant.name}
-        </Text>
-        <Text style={styles.growthStage}>{getGrowthStageName()}</Text>
-        <View
-          style={styles.progressBar}
-          onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}
-        >
-          <Animated.View style={[styles.progressFill, barFillStyle]} />
+
+        <View style={{ paddingHorizontal: 6, paddingTop: 12, paddingBottom: 6 }}>
+          <AppText variant="title" numberOfLines={1}>
+            {plant.name}
+          </AppText>
+          <AppText variant="caption" tone="muted" numberOfLines={1}>
+            {plant.type} · {getStageName(plant.growthStage)}
+          </AppText>
+          <ProgressBar
+            progress={lifecycleProgress(plant.purchasedAt, now)}
+            height={6}
+            style={{ marginTop: 10 }}
+            color={grown ? c.sunlight : c.accentStrong}
+            accessibilityLabel="Overall growth"
+          />
+          <View style={styles.footer}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1 }}>
+              <Icon name="clock" size={12} color={c.textMuted} />
+              <AppText variant="caption" tone="muted" style={{ marginLeft: 4 }} numberOfLines={1}>
+                {grown ? 'Complete' : remaining > 0 ? formatDuration(remaining) : 'Soon'}
+              </AppText>
+            </View>
+            <HealthDots health={health} />
+          </View>
+          {plant.isLocalOnly ? (
+            <AppText variant="caption" tone="danger" style={{ marginTop: 6 }}>
+              Not saved to your account
+            </AppText>
+          ) : null}
         </View>
-      </TouchableOpacity>
+      </PressableScale>
     </Animated.View>
   );
 }
 
-const createStyles = (theme) => StyleSheet.create({
-  card: {
-    width: '100%',
-    backgroundColor: theme.colors.surface,
-    borderRadius: 15,
-    padding: 15,
-    alignItems: 'center',
-    elevation: 3,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3.84,
-    marginBottom: 10,
-  },
-  plantVisual: {
-    marginBottom: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 100,
-  },
-  plantName: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: theme.colors.text,
-    marginBottom: 5,
-    textAlign: 'center',
-  },
-  growthStage: {
-    fontSize: 12,
-    color: theme.colors.textSecondary,
-    marginBottom: 8,
-  },
-  progressBar: {
-    width: '100%',
-    height: 6,
-    backgroundColor: theme.colors.border,
-    borderRadius: 3,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: theme.colors.primary,
-    borderRadius: 3,
-  },
+const styles = StyleSheet.create({
+  card: { padding: 8, borderWidth: StyleSheet.hairlineWidth },
+  badges: { position: 'absolute', top: 8, left: 8, alignItems: 'flex-start' },
+  footer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 },
 });

@@ -1,198 +1,106 @@
-# Plant Growing App 🌱
+# GrowDollar 🌱
 
-A React Native app where users can purchase virtual plants for $1 and watch them grow over time with real-time tracking, photo updates, location tracking, health metrics, and environmental impact monitoring.
+An Expo (React Native) app for iOS and Android where you plant virtual seeds, care for them and watch them grow through 11 stages. Accounts and plants are stored in Supabase.
 
 ## Features
 
-### Core Features
-- **User Authentication**: Login and Sign Up functionality with persistent sessions
-- **Plant Purchase**: Users can buy different types of plants for $1 each
-- **Real-time Growth**: Plants automatically grow through 11 stages over 20 hours
-- **Visual Representation**: Beautiful SVG-based plant visualizations that change based on growth stage
-- **Plant Management**: View all your plants and see their growth progress
-- **Persistent Storage**: Plants and user data are saved locally using AsyncStorage
+- **Garden dashboard**: a featured plant scene, garden stats, plants that need attention and your newest plants.
+- **My Plants**: the full collection, filtered by All, Growing, Fully grown and Needs care.
+- **Plant detail**: an animated nature scene that changes with the time of day, a growth ring and countdown, a stage timeline, care actions, estimated impact, a photo journal and the planting location.
+- **Care**: water, sunlight and care each add 30% (up to 100%). Levels drop over time. Each action plays its own scene effect and haptic.
+- **Purchase**: preview each seed at different stages, then plant it through a clearly labelled **demo checkout**. No payment is taken.
+- **Impact**: estimated CO₂ and oxygen totals, broken down by plant type and by plant, with the formula explained.
+- **Profile**: Light, Dark or System theme, account details and log out.
+- **AI Scan**: a placeholder screen. The feature is not built yet and says so.
 
-### Advanced Features
-- **Growth Timeline**: Visual timeline showing growth progression with milestones
-- **Photo Updates**: Take photos of your plants at different growth stages to document their journey
-- **Location Tracking**: GPS coordinates saved when purchasing plants, with map visualization
-- **Environmental Impact**: Real-time carbon offset calculations and oxygen production metrics
-- **Plant Health Metrics**: Gamified care system with water, sunlight, and care metrics that affect growth
+The plant visuals are layered SVG with gradients and Reanimated motion, with no 3D engine. Decorative motion is turned off when the system "Reduce motion" setting is on.
 
-## Plant Types
+## Plant types and growth
 
-- 🌻 Sunflower
-- 🌹 Rose
-- 🌳 Tree
-- 🌵 Cactus
-- 🌷 Tulip
-- 🌸 Cherry Blossom
+Six types: Sunflower, Rose, Tree, Cactus, Tulip and Cherry Blossom.
 
-## Growth Stages
+There are 11 stages: Seed → Sprout → Young Plant → Growing → Budding → Flowering → Maturing → Full Bloom → Mature → Fully Grown → Masterpiece. Each stage takes 2 hours, so a plant is fully grown after 20 hours. **Growth depends only on time since purchase.** Care levels do not change growth speed.
 
-Plants go through 11 growth stages (0-10):
-1. Seed
-2. Sprout
-3. Young Plant
-4. Growing
-5. Budding
-6. Flowering
-7. Maturing
-8. Full Bloom
-9. Mature
-10. Fully Grown
-11. Masterpiece
+## Care levels
 
-Each stage takes 2 hours to complete, so a plant reaches full maturity in 20 hours.
+| Metric   | Drops by | Each action |
+| -------- | -------- | ----------- |
+| Water    | 2% / h   | +30%        |
+| Sunlight | 1.5% / h | +30%        |
+| Care     | 1% / h   | +30%        |
 
-## Installation
+A plant shows as "Needs care" when any level is below 50%.
 
-1. Install dependencies:
+## Estimated impact
+
+These are illustrative in-game estimates for virtual plants. They are not measured offsets, and no real trees are planted.
+
+- CO₂ = type figure × stage ÷ 10. The type figures are Tree 2.5, Cherry Blossom 1.0, Cactus 0.2, Rose 0.15, and Sunflower and Tulip 0.1 kg each.
+- Oxygen = CO₂ × 0.73
+- Tree-years = CO₂ ÷ 22 kg, roughly what one tree absorbs in a year.
+
+## Getting started
+
+1. Install the dependencies:
+
+   ```bash
+   npm install
+   ```
+
+2. Set up Supabase (see [SUPABASE_SETUP.md](SUPABASE_SETUP.md)). Copy the config template, then fill in your project URL and anon key:
+
+   ```bash
+   cp config/supabase.example.js config/supabase.js
+   ```
+
+   `config/supabase.js` is gitignored and must not be committed.
+
+3. Start the app:
+
+   ```bash
+   npm start
+   ```
+
+   Run `npm run ios` or `npm run android` to open it on a simulator or device.
+
+## Tests
+
+Tests use Jest with `jest-expo` and React Native Testing Library. They cover the plant rules, form validation, theme contrast, components and screens.
+
 ```bash
-npm install
+npm test
 ```
 
-2. Start the Expo development server:
-```bash
-npm start
-```
+GitHub Actions (`.github/workflows/ci.yml`) runs the tests and bundles the Android and iOS JavaScript on every pull request.
 
-3. Run on iOS, Android, or Web:
-```bash
-npm run ios
-npm run android
-npm run web
-```
+## Payments
 
-## Payment Integration
+Purchases are **simulated**: a 1.5-second delay, with no charge. To add real payments, replace the simulated step in `screens/PurchaseScreen.js` with a provider such as Stripe (`@stripe/stripe-react-native`) or native in-app purchases, and update the "demo checkout" copy.
 
-Currently, payment is simulated for demo purposes. To integrate real payments:
-
-1. **For iOS**: Use `expo-in-app-purchases` or integrate with Apple's In-App Purchase
-2. **For Android**: Use `expo-in-app-purchases` or Google Play Billing
-3. **For Web/Cross-platform**: Integrate with Stripe using `@stripe/stripe-react-native`
-
-Update the `PurchaseScreen.js` file to replace the simulated payment with your chosen payment provider.
-
-## Project Structure
+## Project structure
 
 ```
-├── App.js                 # Main app component with navigation and auth flow
-├── context/
-│   ├── AuthContext.js    # Authentication state management
-│   └── PlantContext.js   # Plant state management with growth, health, and impact tracking
-├── screens/
-│   ├── LoginScreen.js    # User login screen
-│   ├── SignUpScreen.js   # User registration screen
-│   ├── HomeScreen.js     # Main screen showing all plants
-│   ├── PurchaseScreen.js # Plant purchase screen with location capture
-│   └── PlantDetailScreen.js # Individual plant detail view with all features
-└── components/
-    ├── PlantCard.js      # Plant card component for list
-    ├── PlantVisualization.js # SVG plant visualization
-    ├── GrowthTimeline.js # Visual growth timeline component
-    ├── PhotoGallery.js   # Photo upload and gallery component
-    ├── LocationMap.js    # Map component showing plant location
-    ├── PlantHealthMetrics.js # Health metrics with gamified care
-    └── EnvironmentalImpact.js # Environmental impact calculations and display
+App.js                  Providers, fonts and navigation (auth stack / app stack)
+navigation/AppTabs.js   Bottom tabs: Garden, Impact, Scan, Profile
+context/                AuthContext (Supabase auth), PlantContext (plants table), ThemeContext
+screens/                Home, MyPlants, PlantDetail, Purchase, Impact, Profile, AiScan, Login, SignUp
+components/
+  plants/               PlantArt (SVG plants), PlantScene (animated scene), CareEffects
+  garden/               GrowthProgress, HealthIndicator
+  ui/                   AppScreen, AppHeader, Button, Chip, TextField, StatTile, ProgressRing, ...
+  feedback/             Toast and confirmation dialog providers
+  navigation/           Floating bottom navigation bar
+  auth/                 Shared auth layout and form error banner
+theme/                  Design tokens, light/dark colours, fonts
+utils/plantMath.js      Growth, care and impact rules (single source of truth)
+utils/validation.js     Login and sign-up validation
+__tests__/              Jest tests
+docs/                   Redesign plan
 ```
 
-## Advanced Features Details
+Fonts: Fraunces and Inter, bundled in `assets/fonts` under the SIL Open Font License.
 
-### Growth Timeline
-- Visual representation of all 11 growth stages
-- Shows when each milestone was reached
-- Highlights current growth stage
-- Scrollable timeline with progress indicators
+## Permissions
 
-### Photo Updates
-- Take photos using camera or select from gallery
-- Photos are tagged with growth stage and timestamp
-- Gallery view with photo details
-- Full-screen photo viewing
-
-### Location Tracking
-- Automatic GPS capture on plant purchase
-- Reverse geocoding for address display
-- Interactive map showing plant location
-- Open location in external maps app
-
-### Environmental Impact
-- **Carbon Offset**: Calculated based on plant type and growth stage
-- **Oxygen Production**: Real-time oxygen generation metrics
-- **Tree Equivalent**: Shows equivalent contribution compared to real trees
-- **Projected Annual Impact**: Estimates yearly environmental contribution
-
-### Plant Health Metrics
-- **Water Level**: Decreases over time, can be replenished
-- **Sunlight Level**: Affects growth rate
-- **Care Level**: Overall plant health indicator
-- **Gamified Care**: Users can water, provide sunlight, and care for plants
-- **Health Affects Growth**: Healthier plants grow faster
-
-## Technologies Used
-
-- React Native
-- Expo
-- React Navigation
-- AsyncStorage
-- React Native SVG
-- Expo Location (for GPS tracking)
-- Expo Image Picker (for photo uploads)
-- React Native Maps (for location display)
-
-## Permissions Required
-
-- **Location**: To track where plants are planted
-- **Camera**: To take photos of plants
-- **Photo Library**: To select photos from gallery
-
-## Health Metrics System
-
-Plants have three health metrics that decrease over time:
-- **Water**: Decreases by 2% per hour
-- **Sunlight**: Decreases by 1.5% per hour
-- **Care**: Decreases by 1% per hour
-
-Users can replenish these metrics by interacting with the plant. Healthier plants grow faster and produce more environmental benefits.
-
-## Environmental Impact Calculations
-
-- **Carbon Offset**: Varies by plant type (Trees: 2.5kg/stage, Cherry Blossom: 1.0kg/stage, etc.)
-- **Oxygen Production**: Approximately 73% of carbon offset (based on photosynthesis)
-- **Tree Equivalent**: Based on average tree absorbing 22kg CO₂ per year
-
-## Authentication
-
-The app uses **Firebase Authentication** for secure user management:
-- **Login**: Users can sign in with email and password
-- **Sign Up**: New users can create an account with name, email, and password
-- **Session Persistence**: User sessions are automatically managed by Firebase
-- **Logout**: Users can logout from the home screen
-- **Protected Routes**: Plant features are only accessible after login
-- **Secure Storage**: Passwords are securely hashed and stored by Firebase
-- **User Data**: User profiles are stored in Firestore database
-
-### Firebase Setup
-1. Create a Firebase project at [Firebase Console](https://console.firebase.google.com/)
-2. Enable Email/Password authentication
-3. Create a Firestore database
-4. Copy your Firebase config to `config/firebase.js`
-5. See `FIREBASE_SETUP.md` for detailed setup instructions
-
-### User Data Storage
-- User accounts are managed by Firebase Authentication
-- User profiles (name, etc.) are stored in Firestore
-- Secure password hashing is handled automatically by Firebase
-
-## Notes
-
-- **Authentication Required**: Users must sign up/login before accessing plant features
-- Plants grow automatically in the background based on time elapsed since purchase
-- Growth stages update every minute when the app is open
-- Health metrics decrease over time and can be replenished through care actions
-- Environmental impact is calculated in real-time based on growth stage
-- All plant data is stored locally on the device using AsyncStorage
-- Location is captured automatically on purchase (with user permission)
-- Photos are stored locally and tagged with growth stage and timestamp
-
+- **Location** (optional): to save where a seed was planted. You can turn it off before planting.
+- **Camera / Photo library**: to add photos to a plant's journal.
