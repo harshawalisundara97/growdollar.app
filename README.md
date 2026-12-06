@@ -41,6 +41,8 @@ These are illustrative in-game estimates for virtual plants. They are not measur
 
 ## Getting started
 
+Requires Node.js 22 or newer (the Supabase client needs Node's built-in WebSocket).
+
 1. Install the dependencies:
 
    ```bash

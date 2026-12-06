@@ -12,7 +12,7 @@ npm run web        # Run on web (webpack; not a target of the mobile redesign)
 npm test           # Jest (jest-expo + React Native Testing Library)
 ```
 
-Tests live in `__tests__/`; shared render helpers and fixtures in `test-utils/`. `jest.setup.js` mocks native modules, and Jest maps `config/supabase` to `config/supabase.example.js` (unconfigured, so no network). CI (`.github/workflows/ci.yml`) runs the tests and `expo export` for Android and iOS. No lint script is configured.
+Node.js 22+ is required (`engines` in `package.json`; CI uses Node 22) because the `@supabase/*` packages need Node's built-in WebSocket. Tests live in `__tests__/`; shared render helpers and fixtures in `test-utils/`. `jest.setup.js` mocks native modules, and Jest maps `config/supabase` to `config/supabase.example.js` (unconfigured, so no network). CI (`.github/workflows/ci.yml`) runs the tests and `expo export` for Android and iOS. No lint script is configured.
 
 ## Architecture
 
