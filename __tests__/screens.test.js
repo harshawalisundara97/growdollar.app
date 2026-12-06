@@ -152,6 +152,15 @@ describe('Garden, collection, impact, profile and scan screens', () => {
     expect(screen.getAllByText('Tree #2').length).toBeGreaterThan(0);
   });
 
+  it('HomeScreen shows one stat strip with counts and CO2 to two decimals', () => {
+    mockPlants.plants = plants();
+    const HomeScreen = require('../screens/HomeScreen').default;
+    renderWithProviders(<HomeScreen navigation={nav()} />);
+    expect(screen.getByLabelText('Plants: 2')).toBeTruthy();
+    expect(screen.getByLabelText('Grown: 1')).toBeTruthy();
+    expect(screen.getByLabelText(/^Est\. CO₂: \d+\.\d{2} kg$/)).toBeTruthy();
+  });
+
   it('HomeScreen shows an empty state with no plants', () => {
     const HomeScreen = require('../screens/HomeScreen').default;
     renderWithProviders(<HomeScreen navigation={nav()} />);
