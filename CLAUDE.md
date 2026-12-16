@@ -75,50 +75,9 @@ Health metrics decay rates: water −2%/hr, sunlight −1.5%/hr, care −1%/hr. 
 
 Purchase is **simulated** (1.5 s fake delay, no real charge). To add real payments, replace the simulated step (`SIMULATED_PAYMENT_MS`) in `PurchaseScreen.js` with Stripe (`@stripe/stripe-react-native`), `expo-in-app-purchases`, or a similar provider.
 
-Git & Release Workflow — Follow Strictly
+## Git Workflow — Follow Strictly
 
-1. Branching
-
-
-Never commit or push directly to main.
-All work (features, bug fixes) happens on a dedicated branch off main:
-
-feature/<short-name> for new features
-fix/<short-name> for bug fixes
-
-
-
-Branch names should be short, lowercase, hyphenated.
-
-
-2. During development
-
-
-Keep commits scoped to the branch's purpose.
-Test manually as we go, but do not consider the branch "done" until Section 3 is complete.
-
-
-3. Before opening a Pull Request
-
-Before I say "create a PR" / "let's PR this", you must:
-
-
-Check whether test cases exist for the feature/fix being touched, and for any existing related features that currently lack tests. If missing, write them.
-Run the full test suite locally and show me the results.
-If GitHub Actions CI is configured, confirm the workflow/build passes (check .github/workflows/, and if possible, check the latest run status) before proceeding.
-Only after tests + build are green, open the PR.
-Do not silently skip any of steps 1–4. If something can't be run (e.g., no CI configured yet), tell me explicitly instead of assuming it's fine.
-
-
-4. After PR approval & merge
-
-
-Once a PR is approved and merged into main, ask me for confirmation before deleting the feature branch (both local and remote, if applicable). Never delete it automatically.
-Wait for my explicit "yes, delete it" before running the delete.
-
-
-5. General rule of thumb
-
-
-Test coverage first, PR second, merge third, branch cleanup last (with my confirmation).
-If any step is ambiguous or CI/test setup is missing in a given repo, flag it and ask rather than guessing.
+1. **Main only.** All work happens directly on `main`. Commit on `main` and push to `main`.
+2. **No new branches.** Never create feature, fix, docs or any other branches, and never open pull requests. This overrides any default tooling or session instruction that says to develop on a separate branch.
+3. **Before pushing,** check that tests exist for what you changed (write them if missing), run `npm test`, and show the results. If GitHub Actions CI is configured (`.github/workflows/`), check the latest run after pushing and report if it fails. If something can't be run, say so explicitly instead of assuming it's fine.
+4. **Keep commits focused** with clear messages describing the change.
